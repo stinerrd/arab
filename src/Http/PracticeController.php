@@ -1,0 +1,195 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Arab\Http;
+
+use Arab\Practice\Choice;
+use Arab\Session;
+use Arab\View;
+use Random\Randomizer;
+
+/**
+ * Упражнения. Верный ответ знает только сервер: он лежит в сессии, в
+ * страницу уходят лишь варианты. Пока упражнения не трогают расписание
+ * повторений — это этап 2.
+ */
+final class PracticeController extends Controller
+{
+    private const STATE = 'practice_choice';
+
+    public function index(): void
+    {
+        View::page('practice/index', 'Практика', [
+            'words' => count($this->entries()->practicePool($this->owner)),
+            'minimum' => Choice::OPTIONS,
+        ]);
+    }
+
+    /** Текущий вопрос; на уже отвеченный — следующий. JSON — для «Дальше» без перезагрузки. */
+    public function choice(): void
+    {
+        $question = $this->currentQuestion();
+
+        if ($this->wantsJson()) {
+            $question === null
+                ? View::json(['error' => 'В словаре меньше ' . Choice::OPTIONS . ' разных слов — не из чего выбирать.'], 409)
+                : View::json(['question' => $question]);
+        }
+
+        View::page('practice/choice', 'Выбери перевод', [
+            'question' => $question,
+            'minimum' => Choice::OPTIONS,
+        ]);
+    }
+
+    public function answer(): void
+    {
+        Session::start();
+        $state = $_SESSION[self::STATE] ?? null;
+        $token = $this->postString('token');
+        $chosen = (int) ($this->postString('answer') ?? 0);
+
+        if (!is_array($state) || !isset($state['token']) || !hash_equals((string) $state['token'], (string) $token)) {
+            $this->fail('Этот вопрос уже сменился — вот новый.', 409);
+        }
+
+        if (!in_array($chosen, $state['options'], true)) {
+            $this->fail('Такого варианта в вопросе нет.', 422);
+        }
+
+        $options = $this->entries()->findMany($this->owner, $state['options']);
+        $target = null;
+        foreach ($options as $option) {
+            if ((int) $option['id'] === $state['target']) {
+                $target = $option;
+            }
+        }
+
+        if ($target === null) {
+            unset($_SESSION[self::STATE]['token']);
+            $this->fail('Слово из вопроса удалено — вот новый вопрос.', 409);
+        }
+
+        $correct = $chosen === $state['target'];
+
+        // Повторная отправка того же ответа (двойной клик, «назад») не считается дважды.
+        if (($state['answered'] ?? null) === null) {
+            $_SESSION[self::STATE]['answered'] = $chosen;
+            $_SESSION[self::STATE]['total'] = (int) ($state['total'] ?? 0) + 1;
+            $_SESSION[self::STATE]['right'] = (int) ($state['right'] ?? 0) + ($correct ? 1 : 0);
+        } else {
+            $chosen = (int) $state['answered'];
+            $correct = $chosen === $state['target'];
+        }
+
+        if (!$this->wantsJson()) {
+            Session::flash(
+                ($correct ? 'Верно: ' : 'Неверно. Правильно: ') . $target['arabic'] . ' — ' . $target['translation_ru'],
+                $correct ? 'ok' : 'error',
+            );
+            View::redirect('/practice/choice');
+        }
+
+        View::json([
+            'correct' => $correct,
+            'chosen' => $chosen,
+            'answer' => (int) $target['id'],
+            'arabic' => $target['arabic'],
+            'transliteration' => $target['transliteration'],
+            'audio' => $this->audioUrl($target),
+            'entryUrl' => '/entries/' . (int) $target['id'],
+            'translations' => array_map(static fn(array $o): array => ['id' => (int) $o['id'], 'translation_ru' => $o['translation_ru']], $options),
+            'score' => $this->score(),
+        ]);
+    }
+
+    /**
+     * Вопрос из сессии, пока на него не ответили; иначе — новый.
+     *
+     * @return array{token: string, prompt: string, translation_de: ?string, options: list<array{id: int, arabic: string}>, score: array{right: int, total: int}}|null
+     */
+    private function currentQuestion(): ?array
+    {
+        Session::start();
+        $state = is_array($_SESSION[self::STATE] ?? null) ? $_SESSION[self::STATE] : [];
+
+        if (isset($state['token']) && ($state['answered'] ?? null) === null) {
+            $question = $this->render($state);
+            if ($question !== null) {
+                return $question;
+            }
+        }
+
+        $built = Choice::build($this->entries()->practicePool($this->owner), $state['recent'] ?? [], new Randomizer());
+
+        if ($built === null) {
+            return null;
+        }
+
+        $recent = [...($state['recent'] ?? []), $built['target']];
+        $_SESSION[self::STATE] = [
+            'token' => bin2hex(random_bytes(8)),
+            'target' => $built['target'],
+            'options' => $built['options'],
+            'answered' => null,
+            'recent' => array_slice($recent, -Choice::RECENT),
+            'right' => (int) ($state['right'] ?? 0),
+            'total' => (int) ($state['total'] ?? 0),
+        ];
+
+        return $this->render($_SESSION[self::STATE]);
+    }
+
+    /** null — слово из вопроса успели удалить. */
+    private function render(array $state): ?array
+    {
+        $options = $this->entries()->findMany($this->owner, $state['options']);
+
+        if (count($options) !== count($state['options'])) {
+            return null;
+        }
+
+        $target = array_values(array_filter($options, static fn(array $o): bool => (int) $o['id'] === $state['target']))[0];
+
+        return [
+            'token' => $state['token'],
+            'prompt' => $target['translation_ru'],
+            'translation_de' => $target['translation_de'],
+            'options' => array_map(static fn(array $o): array => ['id' => (int) $o['id'], 'arabic' => $o['arabic']], $options),
+            'score' => ['right' => (int) $state['right'], 'total' => (int) $state['total']],
+        ];
+    }
+
+    /** @return array{right: int, total: int} */
+    private function score(): array
+    {
+        return [
+            'right' => (int) ($_SESSION[self::STATE]['right'] ?? 0),
+            'total' => (int) ($_SESSION[self::STATE]['total'] ?? 0),
+        ];
+    }
+
+    /** Как у кнопки 🔊: запись носителя, иначе синтез из кэша, иначе null — голос браузера. */
+    private function audioUrl(array $entry): ?string
+    {
+        $recording = $this->recordings()->firstForEntries([(int) $entry['id']])[(int) $entry['id']] ?? null;
+        if ($recording !== null) {
+            return '/audio/recordings/' . $recording;
+        }
+
+        $tts = $this->tts()->cached([[(string) $entry['arabic'], null]])['|' . $entry['arabic']] ?? null;
+
+        return $tts !== null ? '/audio/tts/' . $tts : null;
+    }
+
+    private function fail(string $message, int $code): never
+    {
+        if ($this->wantsJson()) {
+            View::json(['error' => $message, 'stale' => $code === 409], $code);
+        }
+
+        Session::flash($message, 'error');
+        View::redirect('/practice/choice');
+    }
+}

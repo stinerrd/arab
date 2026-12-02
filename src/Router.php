@@ -6,6 +6,7 @@ namespace Arab;
 
 use Arab\Http\CategoryController;
 use Arab\Http\EntryController;
+use Arab\Http\PracticeController;
 use Arab\Http\RecordingController;
 use Arab\Http\SuggestController;
 use Arab\Http\VariantController;
@@ -44,6 +45,10 @@ final class Router
             ['POST', '#^/recordings/(\d+)/delete$#', RecordingController::class, 'delete'],
             ['GET', '#^/audio/recordings/(\d+)$#', RecordingController::class, 'play'],
             ['GET', '#^/audio/tts/([0-9a-f]{64})$#', RecordingController::class, 'playTts'],
+
+            ['GET', '#^/practice$#', PracticeController::class, 'index'],
+            ['GET', '#^/practice/choice$#', PracticeController::class, 'choice'],
+            ['POST', '#^/practice/choice$#', PracticeController::class, 'answer'],
 
             ['POST', '#^/api/suggest$#', SuggestController::class, 'suggest'],
         ];

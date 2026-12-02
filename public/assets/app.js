@@ -551,3 +551,194 @@ document.querySelectorAll('form[data-recorder]').forEach((form) => {
         }
     });
 });
+
+// Меню: <details> открывается сам, здесь — закрытие по клику мимо и Escape.
+document.querySelectorAll('[data-menu]').forEach((menu) => {
+    document.addEventListener('click', (event) => {
+        if (menu.open && !menu.contains(event.target)) {
+            menu.open = false;
+        }
+    });
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && menu.open) {
+            menu.open = false;
+            menu.querySelector('summary').focus();
+        }
+    });
+});
+
+// Упражнение «выбери перевод»: ответ проверяет сервер (верный вариант в
+// страницу не попадает), следующий вопрос приходит JSON — без перезагрузки.
+// Без JS та же форма уходит обычным POST.
+document.querySelectorAll('[data-choice]').forEach((form) => {
+    const part = (name) => form.querySelector('[data-choice-' + name + ']');
+    const token = part('token');
+    const options = part('options');
+    const result = part('result');
+    const verdict = part('verdict');
+    const answerLink = part('answer');
+    const speakButton = part('speak');
+    const translit = part('translit');
+    const nextButton = part('next');
+    const score = part('score');
+    const prompt = part('prompt');
+    const promptDe = part('prompt-de');
+    let busy = false;
+    let answered = false;
+
+    const buttons = () => Array.from(options.querySelectorAll('.choice-option'));
+
+    const showScore = (s) => {
+        score.textContent = s.total > 0 ? 'Верно ' + s.right + ' из ' + s.total : '';
+    };
+
+    const showError = (message) => {
+        verdict.textContent = message;
+        verdict.className = 'choice-verdict is-wrong';
+        answerLink.textContent = '';
+        translit.textContent = '';
+        speakButton.hidden = true;
+        result.hidden = false;
+    };
+
+    const showResult = (json) => {
+        answered = true;
+        buttons().forEach((button) => {
+            const id = Number(button.value);
+            button.disabled = true;
+            button.classList.toggle('is-answer', id === json.answer);
+            button.classList.toggle('is-wrong', id === json.chosen && !json.correct);
+            const translation = json.translations.find((t) => t.id === id);
+            const label = button.querySelector('.choice-translation');
+            label.textContent = translation ? translation.translation_ru : '';
+            label.hidden = false;
+        });
+        verdict.textContent = json.correct ? 'Верно!' : 'Неверно';
+        verdict.className = 'choice-verdict ' + (json.correct ? 'is-right' : 'is-wrong');
+        answerLink.textContent = json.arabic;
+        answerLink.href = json.entryUrl;
+        translit.textContent = json.transliteration || '';
+        speakButton.hidden = false;
+        speakButton.dataset.speak = json.arabic;
+        if (json.audio) {
+            speakButton.dataset.audio = json.audio;
+        } else {
+            delete speakButton.dataset.audio;
+        }
+        result.hidden = false;
+        showScore(json.score);
+        nextButton.focus();
+        speakButton.click();
+    };
+
+    const renderQuestion = (q) => {
+        token.value = q.token;
+        prompt.textContent = q.prompt;
+        promptDe.textContent = q.translation_de || '';
+        promptDe.hidden = !q.translation_de;
+        options.replaceChildren(...q.options.map((option, i) => {
+            const button = document.createElement('button');
+            button.type = 'submit';
+            button.className = 'choice-option';
+            button.name = 'answer';
+            button.value = String(option.id);
+            const key = document.createElement('span');
+            key.className = 'choice-key';
+            key.setAttribute('aria-hidden', 'true');
+            key.textContent = String(i + 1);
+            const arabic = document.createElement('span');
+            arabic.className = 'ar';
+            arabic.lang = 'ar';
+            arabic.dir = 'rtl';
+            arabic.textContent = option.arabic;
+            const translation = document.createElement('span');
+            translation.className = 'choice-translation';
+            translation.hidden = true;
+            button.append(key, arabic, translation);
+            return button;
+        }));
+        showScore(q.score);
+        result.hidden = true;
+        answered = false;
+    };
+
+    const loadNext = async () => {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        nextButton.disabled = true;
+        try {
+            const response = await fetch(form.action, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+            const json = await response.json().catch(() => ({}));
+            if (response.ok && json.question) {
+                renderQuestion(json.question);
+            } else {
+                window.location.reload();
+            }
+        } catch (e) {
+            showError('Нет связи с сервером.');
+        } finally {
+            busy = false;
+            nextButton.disabled = false;
+        }
+    };
+
+    const send = async (answerId) => {
+        if (busy || answered) {
+            return;
+        }
+        busy = true;
+        const data = new FormData(form);
+        data.set('answer', answerId);
+        buttons().forEach((button) => { button.disabled = true; });
+        let retry = false;
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST',
+                body: data,
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+            });
+            const json = await response.json().catch(() => ({}));
+            if (response.ok) {
+                showResult(json);
+                return;
+            }
+            if (json.stale) {
+                retry = true;
+                return;
+            }
+            showError(json.error || 'Не проверилось (' + response.status + ').');
+            buttons().forEach((button) => { button.disabled = false; });
+        } catch (e) {
+            showError('Нет связи с сервером.');
+            buttons().forEach((button) => { button.disabled = false; });
+        } finally {
+            busy = false;
+            if (retry) {
+                loadNext();
+            }
+        }
+    };
+
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (event.submitter && event.submitter.value) {
+            send(event.submitter.value);
+        }
+    });
+    nextButton.addEventListener('click', loadNext);
+
+    // 1–5 — вариант, пока не ответил.
+    document.addEventListener('keydown', (event) => {
+        if (answered || event.ctrlKey || event.metaKey || event.altKey || event.target.closest('input, textarea, select')) {
+            return;
+        }
+        const button = buttons()[Number(event.key) - 1];
+        if (button && /^[1-9]$/.test(event.key)) {
+            event.preventDefault();
+            send(button.value);
+        }
+    });
+});

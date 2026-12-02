@@ -44,6 +44,43 @@ final class Entries
         return ['items' => $this->withCategories($items), 'total' => (int) $count->fetchColumn()];
     }
 
+    /**
+     * Всё, что нужно упражнениям для выбора вопросов, — без тяжёлых полей.
+     *
+     * @return list<array{id: int, kind: string, arabic_plain: string, translation_ru: string, part_of_speech: ?string}>
+     */
+    public function practicePool(string $owner): array
+    {
+        $st = $this->pdo->prepare('SELECT id, kind, arabic_plain, translation_ru, part_of_speech FROM entry WHERE owner = ?');
+        $st->execute([$owner]);
+
+        return $st->fetchAll();
+    }
+
+    /**
+     * Записи по id, в порядке $ids; чужие и несуществующие пропускаются.
+     *
+     * @param list<int> $ids
+     * @return list<array<string, mixed>>
+     */
+    public function findMany(string $owner, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $st = $this->pdo->prepare("SELECT * FROM entry WHERE owner = ? AND id IN ({$marks})");
+        $st->execute([$owner, ...$ids]);
+
+        $byId = [];
+        foreach ($st->fetchAll() as $row) {
+            $byId[(int) $row['id']] = $row;
+        }
+
+        return array_values(array_filter(array_map(static fn(int $id): ?array => $byId[$id] ?? null, $ids)));
+    }
+
     /** @return array<string, mixed>|null с полями categories и variants */
     public function find(string $owner, int $id): ?array
     {

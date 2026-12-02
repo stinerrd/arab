@@ -12,8 +12,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 веба, но модель данных и правила домена взяты оттуда. При сомнениях в домене
 сверяйся с `../arabapp/CLAUDE.md`.
 
-Статус: словарь готов (этап 1), есть автозаполнение, записи носителей и
-серверный синтез речи; повторения ещё нет (`Scheduler`, сессии — этап 2).
+Статус: словарь готов (этап 1), есть автозаполнение, записи носителей,
+серверный синтез речи и первое упражнение («выбери перевод»); повторения
+ещё нет (`Scheduler`, сессии — этап 2).
 Этапы — в `TODO.md`.
 
 ## Команды
@@ -35,8 +36,8 @@ docker run --rm -u 1000:1000 -v "$PWD":/app -w /app arab-php:dev php vendor/bin/
 # С автозаполнением: ключ Gemini из pass в контейнер (в файлы не пишется)
 ARAB_GEMINI_API_KEY="$(pass show dimi/gemini-api-key | head -n1)" docker compose up -d php
 
-# Без Docker (нужен php8.3-sqlite3)
-ARAB_DB_PATH=/tmp/arab-dev/arab.sqlite ARAB_DEV_USER=dimi php -S 127.0.0.1:8490 router-dev.php
+# Без Docker (нужен php8.3-sqlite3); -t public, иначе /assets/ отдаёт 404
+ARAB_DB_PATH=/tmp/arab-dev/arab.sqlite ARAB_DEV_USER=dimi php -S 127.0.0.1:8490 -t public router-dev.php
 
 # Звук: досинтезировать словарь, убрать файлы без ссылок
 docker compose exec php php bin/tts-prefill.php --dry-run   # --limit N, --retry-failed
@@ -78,6 +79,17 @@ find . -name '*.php' -not -path './vendor/*' -exec php -l {} \; | grep -v 'No sy
   репозитория — `DomainException` с текстом для показа.
 - После `POST` всегда редирект (303), кроме формы слова с ошибками (422) или
   с найденным дублем (409) — она рисуется заново со введёнными значениями.
+- `src/Practice/` — упражнения, чистый PHP. `Choice::build(пул, недавние,
+  Randomizer)` — вопрос «выбери перевод»: русский перевод и 5 арабских
+  вариантов. Неверные варианты отличаются от верного и друг от друга и
+  формой без огласовок (омографы), и переводом (`translationKey`: два
+  «лука» — оба верны); сначала берутся того же типа и части речи. Верный
+  ответ знает только сервер (`PracticeController`, в сессии под токеном);
+  проверка и следующий вопрос — `fetch` с `Accept: application/json`, без JS
+  та же форма уходит обычным POST. Пока упражнения расписание не трогают.
+- Меню — `<details class="menu">` в `layout.php`, список разделов во
+  всплывающем окне на всех экранах; новый раздел — строка в `$menu` там же.
+  Кнопка «+ Слово» — на странице словаря, не в шапке.
 - `View::page(шаблон, заголовок, переменные)` — шаблон из `templates/` в
   `layout.php`, `View::partial` — кусок внутри шаблона. Всё внешнее — через
   `View::e()`. Статика — через

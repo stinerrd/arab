@@ -6,6 +6,18 @@
  * @var list<array{type: string, message: string}> $flash
  */
 use Arab\View;
+
+$path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+$menu = [
+    '/' => 'Словарь',
+    '/practice' => 'Практика',
+    '/categories' => 'Категории',
+];
+$section = match (true) {
+    str_starts_with($path, '/practice') => '/practice',
+    str_starts_with($path, '/categories') => '/categories',
+    default => '/',
+};
 ?>
 <!doctype html>
 <html lang="ru">
@@ -21,11 +33,18 @@ use Arab\View;
 <header class="top">
     <a class="brand" href="/" lang="ar">عربي</a>
     <?php if ($user !== null): ?>
-        <nav class="nav">
-            <a href="/">Словарь</a>
-            <a href="/categories">Категории</a>
-            <a class="button button-small" href="/entries/new">+ Слово</a>
-        </nav>
+        <details class="menu" data-menu>
+            <summary class="menu-toggle">
+                <span class="menu-icon" aria-hidden="true">☰</span>
+                <span><?= View::e($menu[$section]) ?></span>
+                <span class="sr-only">— меню</span>
+            </summary>
+            <nav class="menu-list" aria-label="Разделы">
+                <?php foreach ($menu as $href => $label): ?>
+                    <a href="<?= View::e($href) ?>"<?= $href === $section ? ' aria-current="page"' : '' ?>><?= View::e($label) ?></a>
+                <?php endforeach; ?>
+            </nav>
+        </details>
     <?php endif; ?>
 </header>
 <main>

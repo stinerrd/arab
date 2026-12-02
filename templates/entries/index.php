@@ -19,6 +19,7 @@ $pages = max(1, (int) ceil($total / EntryFilter::PAGE_SIZE));
 ?>
 <div class="page-head">
     <h1>Словарь <span class="muted"><?= $total ?></span></h1>
+    <a class="button" href="/entries/new">+ Слово</a>
 </div>
 
 <form class="search" method="get" action="/" role="search">
