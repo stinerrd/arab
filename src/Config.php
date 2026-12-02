@@ -74,7 +74,7 @@ final class Config
     {
         $models = self::parseList(self::env('ARAB_GEMINI_MODELS', ''));
 
-        return $models !== [] ? $models : ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+        return $models !== [] ? $models : ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
     }
 
     public static function suggestDailyLimit(): int

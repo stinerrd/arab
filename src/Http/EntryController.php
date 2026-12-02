@@ -142,19 +142,7 @@ final class EntryController extends Controller
      */
     private function addSuggestedVariants(int $entryId): void
     {
-        $raw = $_POST['suggested_variants'] ?? [];
-
-        if (!is_array($raw)) {
-            return;
-        }
-
-        foreach (array_slice($raw, 0, 10) as $json) {
-            $variant = is_string($json) ? json_decode($json, true) : null;
-
-            if (!is_array($variant)) {
-                continue;
-            }
-
+        foreach ($this->postedSuggestedVariants() as $variant) {
             try {
                 $this->variants()->add($this->owner, $entryId, [
                     'dialect_id' => (string) ($variant['dialect_id'] ?? ''),
@@ -165,6 +153,28 @@ final class EntryController extends Controller
                 Session::flash('Вариант не добавлен: ' . $e->getMessage(), 'error');
             }
         }
+    }
+
+    /**
+     * Отмеченные варианты из подсказки — чтобы не потерять их, когда форма
+     * рисуется заново после ошибки или предупреждения о дубле.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function postedSuggestedVariants(): array
+    {
+        $raw = $_POST['suggested_variants'] ?? [];
+        $variants = [];
+
+        foreach (is_array($raw) ? array_slice($raw, 0, 10) : [] as $json) {
+            $variant = is_string($json) ? json_decode($json, true) : null;
+
+            if (is_array($variant) && is_string($variant['arabic'] ?? null)) {
+                $variants[] = $variant;
+            }
+        }
+
+        return $variants;
     }
 
     /** @param list<array<string, mixed>> $duplicates */
@@ -178,6 +188,8 @@ final class EntryController extends Controller
             'duplicates' => $duplicates,
             'categories' => $this->categories()->all($this->owner),
             'suggestEnabled' => Config::geminiApiKey() !== null,
+            'suggestedVariants' => $this->postedSuggestedVariants(),
+            'dialects' => $this->variants()->dialects(),
         ]);
     }
 }

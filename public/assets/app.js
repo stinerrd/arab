@@ -416,7 +416,7 @@ document.querySelectorAll('[data-suggest-url]').forEach((box) => {
         }
 
         button.disabled = true;
-        say(['Спрашиваю Gemini… это может занять до полуминуты.'], false);
+        say(['Спрашиваю Gemini… обычно несколько секунд, иногда до минуты.'], false);
 
         try {
             const response = await fetch(box.dataset.suggestUrl, {

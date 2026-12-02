@@ -7,20 +7,23 @@ namespace Arab\Suggest;
 /**
  * Gemini API (generateContent) с ответом по JSON-схеме.
  *
- * Бесплатный уровень при нагрузке отвечает 503 на все модели подряд, поэтому
- * моделей несколько: при 503/429/500 пробуется следующая, а у последней —
- * ещё одна попытка с паузой.
+ * Модели при нагрузке отвечают 503 или по минуте держат запрос в очереди,
+ * поэтому моделей несколько: при 429/5xx или таймауте пробуется следующая, а
+ * у последней — ещё одна попытка. Все попытки укладываются в общий бюджет
+ * времени: nginx ждёт PHP не дольше 60 с.
  */
 final class Gemini implements Model
 {
     private const ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent';
-    private const RETRYABLE = [429, 500, 502, 503, 504];
+    private const RETRYABLE = [0, 429, 500, 502, 503, 504];
+    private const MIN_ATTEMPT_SECONDS = 5;
 
     /** @param list<string> $models по порядку предпочтения */
     public function __construct(
         private readonly string $apiKey,
         private readonly array $models,
-        private readonly int $timeoutSeconds = 40,
+        private readonly int $attemptSeconds = 25,
+        private readonly int $totalSeconds = 50,
     ) {
     }
 
@@ -36,14 +39,17 @@ final class Gemini implements Model
         ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
 
         $attempts = [...$this->models, $this->models[array_key_last($this->models)]];
+        $deadline = microtime(true) + $this->totalSeconds;
         $lastStatus = 0;
 
-        foreach ($attempts as $i => $model) {
-            if ($i === count($attempts) - 1) {
-                usleep(1_500_000);
+        foreach ($attempts as $model) {
+            $left = (int) floor($deadline - microtime(true));
+
+            if ($left < self::MIN_ATTEMPT_SECONDS) {
+                break;
             }
 
-            [$status, $response] = $this->post(sprintf(self::ENDPOINT, rawurlencode($model)), $body);
+            [$status, $response] = $this->post(sprintf(self::ENDPOINT, rawurlencode($model)), $body, min($this->attemptSeconds, $left));
             $lastStatus = $status;
 
             if ($status === 200) {
@@ -66,7 +72,7 @@ final class Gemini implements Model
     }
 
     /** @return array{int, string} */
-    private function post(string $url, string $body): array
+    private function post(string $url, string $body, int $timeout): array
     {
         $ch = curl_init($url);
         curl_setopt_array($ch, [
@@ -74,7 +80,7 @@ final class Gemini implements Model
             CURLOPT_POSTFIELDS => $body,
             CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'x-goog-api-key: ' . $this->apiKey],
             CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT => $this->timeoutSeconds,
+            CURLOPT_TIMEOUT => $timeout,
             CURLOPT_CONNECTTIMEOUT => 10,
         ]);
 

@@ -5,6 +5,8 @@
  * @var list<array<string, mixed>> $duplicates
  * @var list<array<string, mixed>> $categories
  * @var bool $suggestEnabled
+ * @var list<array<string, mixed>> $suggestedVariants
+ * @var list<array<string, mixed>> $dialects
  */
 use Arab\ArabicText;
 use Arab\Dictionary\Categories;
@@ -17,6 +19,8 @@ $errors = $form->errors;
 $selected = array_flip($form->categoryIds);
 $grammarOpen = $v['root'] !== null || $v['plural'] !== null || $v['part_of_speech'] !== null || $v['gender'] !== null
     || isset($errors['root']) || isset($errors['plural']);
+
+$dialectNames = array_column($dialects, 'name_ru', 'id');
 
 $error = static function (string $field) use ($errors): string {
     return isset($errors[$field]) ? '<span class="field-error">' . View::e($errors[$field]) . '</span>' : '';
@@ -80,9 +84,21 @@ $error = static function (string $field) use ($errors): string {
                 <span class="hint">По арабскому слову, а если его нет — по переводу. Заполняются только пустые поля, огласовки добавляются.</span>
             </div>
             <div class="suggest-status" role="status" hidden></div>
-            <fieldset class="suggest-variants" hidden>
+            <fieldset class="suggest-variants" <?= $suggestedVariants === [] ? 'hidden' : '' ?>>
                 <legend>Диалекты из подсказки — сохранятся вместе со словом</legend>
-                <div class="suggest-variant-list"></div>
+                <div class="suggest-variant-list">
+                    <?php foreach ($suggestedVariants as $variant): ?>
+                        <label class="check">
+                            <input type="checkbox" name="suggested_variants[]" checked
+                                   value="<?= View::e(json_encode($variant, JSON_UNESCAPED_UNICODE)) ?>">
+                            <span>
+                                <?= View::e($dialectNames[(int) ($variant['dialect_id'] ?? 0)] ?? '?') ?>:
+                                <span class="ar-inline" lang="ar" dir="rtl"><?= View::e($variant['arabic']) ?></span>
+                                <?php if (is_string($variant['transliteration'] ?? null)): ?>(<?= View::e($variant['transliteration']) ?>)<?php endif; ?>
+                            </span>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
             </fieldset>
         </div>
     <?php endif; ?>
