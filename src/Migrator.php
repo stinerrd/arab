@@ -61,10 +61,23 @@ final class Migrator
             throw new RuntimeException("Не читается миграция {$name}");
         }
 
+        // Внешние ключи выключены на время миграции: изменение таблицы в SQLite
+        // делается пересозданием (CREATE new, INSERT, DROP old, RENAME), и
+        // DROP TABLE entry при включённых ключах каскадом удалил бы карточки и
+        // историю. PRAGMA внутри транзакции не действует, поэтому до BEGIN.
+        $this->pdo->exec('PRAGMA foreign_keys = OFF');
         $this->pdo->beginTransaction();
 
         try {
             $this->pdo->exec($sql);
+
+            // Висячие ссылки после пересоздания — откат всей миграции.
+            $violations = $this->pdo->query('PRAGMA foreign_key_check')->fetchAll();
+
+            if ($violations !== []) {
+                throw new RuntimeException("{$name} нарушает внешние ключи: " . count($violations) . ' строк');
+            }
+
             $st = $this->pdo->prepare('INSERT INTO migrations (name, applied_at) VALUES (?, ?)');
             $st->execute([$name, $now]);
             $this->pdo->commit();
@@ -72,14 +85,8 @@ final class Migrator
             $this->pdo->rollBack();
 
             throw $e;
-        }
-
-        // Проверка внешних ключей после миграции: пересоздание таблицы в SQLite
-        // может оставить висячие ссылки, и транзакция этого не заметит.
-        $violations = $this->pdo->query('PRAGMA foreign_key_check')->fetchAll();
-
-        if ($violations !== []) {
-            throw new RuntimeException("После {$name} нарушены внешние ключи: " . count($violations));
+        } finally {
+            $this->pdo->exec('PRAGMA foreign_keys = ON');
         }
     }
 

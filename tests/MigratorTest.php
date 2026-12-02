@@ -62,6 +62,58 @@ final class MigratorTest extends TestCase
         self::assertSame([], $tables);
     }
 
+    public function testRebuildingParentTableKeepsChildren(): void
+    {
+        file_put_contents($this->dir . '/001_init.sql', <<<'SQL'
+            CREATE TABLE p (id INTEGER PRIMARY KEY, v TEXT);
+            CREATE TABLE c (id INTEGER PRIMARY KEY, p_id INTEGER NOT NULL REFERENCES p (id) ON DELETE CASCADE);
+            SQL);
+        file_put_contents($this->dir . '/002_rebuild.sql', <<<'SQL'
+            CREATE TABLE p_new (id INTEGER PRIMARY KEY, v TEXT NOT NULL DEFAULT '');
+            INSERT INTO p_new (id, v) SELECT id, COALESCE(v, '') FROM p;
+            DROP TABLE p;
+            ALTER TABLE p_new RENAME TO p;
+            SQL);
+        $pdo = Db::connect(':memory:');
+        $migrator = new Migrator($pdo, $this->dir);
+        $migrator->apply('001_init.sql', 1000);
+        $pdo->exec('INSERT INTO p (id) VALUES (1); INSERT INTO c (p_id) VALUES (1)');
+
+        $migrator->apply('002_rebuild.sql', 1000);
+
+        self::assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM c')->fetchColumn());
+        $pdo->exec('DELETE FROM p WHERE id = 1');
+        self::assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM c')->fetchColumn());
+    }
+
+    public function testMigrationLeavingDanglingReferencesIsRolledBack(): void
+    {
+        file_put_contents($this->dir . '/001_init.sql', <<<'SQL'
+            CREATE TABLE p (id INTEGER PRIMARY KEY);
+            CREATE TABLE c (id INTEGER PRIMARY KEY, p_id INTEGER NOT NULL REFERENCES p (id));
+            SQL);
+        file_put_contents($this->dir . '/002_lossy.sql', <<<'SQL'
+            CREATE TABLE p_new (id INTEGER PRIMARY KEY);
+            DROP TABLE p;
+            ALTER TABLE p_new RENAME TO p;
+            SQL);
+        $pdo = Db::connect(':memory:');
+        $migrator = new Migrator($pdo, $this->dir);
+        $migrator->apply('001_init.sql', 1000);
+        $pdo->exec('INSERT INTO p (id) VALUES (1); INSERT INTO c (p_id) VALUES (1)');
+
+        try {
+            $migrator->apply('002_lossy.sql', 1000);
+            self::fail('Ожидалась ошибка');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('внешние ключи', $e->getMessage());
+        }
+
+        self::assertSame(['002_lossy.sql'], $migrator->pending());
+        self::assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM p')->fetchColumn());
+        self::assertSame(1, (int) $pdo->query('PRAGMA foreign_keys')->fetchColumn());
+    }
+
     public function testForeignKeysAreEnforced(): void
     {
         $pdo = Db::connect(':memory:');
