@@ -742,3 +742,251 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
         }
     });
 });
+
+// Экранная арабская клавиатура — стандартная раскладка (Arabic 101), ряды как
+// на физической: q…] / a…' / z…/ . Последний ряд — ذ (клавиша `), أ إ آ
+// (Shift+H, Shift+Y, Shift+N), пробел, стереть. Буквы — числовыми кодами:
+// правило проекта, иначе инструменты правки ломают невидимые символы.
+const ArabicKeyboard = (() => {
+    const ch = (...codes) => String.fromCharCode(...codes);
+    // [код физической клавиши, коды символа]
+    const rows = [
+        [['KeyQ', 0x0636], ['KeyW', 0x0635], ['KeyE', 0x062B], ['KeyR', 0x0642], ['KeyT', 0x0641], ['KeyY', 0x063A],
+            ['KeyU', 0x0639], ['KeyI', 0x0647], ['KeyO', 0x062E], ['KeyP', 0x062D], ['BracketLeft', 0x062C], ['BracketRight', 0x062F]],
+        [['KeyA', 0x0634], ['KeyS', 0x0633], ['KeyD', 0x064A], ['KeyF', 0x0628], ['KeyG', 0x0644], ['KeyH', 0x0627],
+            ['KeyJ', 0x062A], ['KeyK', 0x0646], ['KeyL', 0x0645], ['Semicolon', 0x0643], ['Quote', 0x0637]],
+        [['KeyZ', 0x0626], ['KeyX', 0x0621], ['KeyC', 0x0624], ['KeyV', 0x0631], ['KeyB', 0x0644, 0x0627], ['KeyN', 0x0649],
+            ['KeyM', 0x0629], ['Comma', 0x0648], ['Period', 0x0632], ['Slash', 0x0638]],
+        [['Backquote', 0x0630], ['Shift+KeyH', 0x0623], ['Shift+KeyY', 0x0625], ['Shift+KeyN', 0x0622]],
+    ];
+    const byCode = new Map(rows.flat().map(([code, ...chars]) => [code, ch(...chars)]));
+
+    const insert = (input, text) => {
+        input.setRangeText(text, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, 'end');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    const erase = (input) => {
+        const start = input.selectionStart ?? input.value.length;
+        const end = input.selectionEnd ?? input.value.length;
+        if (start !== end) {
+            input.setRangeText('', start, end, 'end');
+        } else if (start > 0) {
+            input.setRangeText('', start - 1, start, 'end');
+        }
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+
+    const key = (label, onPress, className) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'key' + (className ? ' ' + className : '');
+        button.textContent = label;
+        // pointerdown + preventDefault: фокус и каретка остаются в поле.
+        button.addEventListener('pointerdown', (event) => event.preventDefault());
+        button.addEventListener('click', onPress);
+        return button;
+    };
+
+    const mount = (container, input) => {
+        rows.forEach((row, i) => {
+            const line = document.createElement('div');
+            line.className = 'key-row';
+            row.forEach(([, ...chars]) => {
+                const text = ch(...chars);
+                const button = key(text, () => insert(input, text));
+                button.lang = 'ar';
+                line.append(button);
+            });
+            if (i === rows.length - 1) {
+                line.append(key('пробел', () => insert(input, ' '), 'key-space'));
+                line.append(key('⌫', () => erase(input), 'key-erase'));
+            }
+            container.append(line);
+        });
+        container.hidden = false;
+
+        // Системная клавиатура на телефоне не нужна — есть экранная. Физическая
+        // на компьютере работает: с арабской раскладкой ОС — как есть, с
+        // латинской — клавиши переводятся по стандартной арабской раскладке.
+        input.inputMode = 'none';
+        input.addEventListener('keydown', (event) => {
+            if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1 || (event.key.charCodeAt(0) >= 0x0600 && event.key.charCodeAt(0) <= 0x06FF)) {
+                return;
+            }
+            const text = byCode.get((event.shiftKey ? 'Shift+' : '') + event.code) ?? (event.shiftKey ? undefined : byCode.get(event.code));
+            if (text !== undefined) {
+                event.preventDefault();
+                insert(input, text);
+            }
+        });
+    };
+
+    return { mount };
+})();
+
+// Упражнение «напиши по-арабски»: проверка — на сервере, через fetch. Не так —
+// разбор по буквам и попытка снова; «Дальше» — новый вопрос без перезагрузки.
+document.querySelectorAll('[data-typing]').forEach((form) => {
+    const part = (name) => form.querySelector('[data-typing-' + name + ']');
+    const input = part('input');
+    const token = part('token');
+    const check = part('check');
+    const letters = part('letters');
+    const actions = part('actions');
+    const result = part('result');
+    const verdict = part('verdict');
+    const answerLink = part('answer');
+    const speakButton = part('speak');
+    const translit = part('translit');
+    const nextButton = part('next');
+    const score = part('score');
+    const prompt = part('prompt');
+    const promptDe = part('prompt-de');
+    let busy = false;
+    let solved = false;
+
+    const keyboard = form.querySelector('[data-keyboard]');
+    ArabicKeyboard.mount(keyboard, input);
+
+    const showScore = (s) => {
+        score.textContent = s.total > 0 ? 'С первой попытки ' + s.right + ' из ' + s.total : '';
+    };
+
+    const showLetters = (list) => {
+        letters.replaceChildren(...list.map((letter) => {
+            const span = document.createElement('span');
+            span.className = 'letter letter-' + letter.state;
+            span.textContent = letter.char === '' ? String.fromCharCode(0x00A0) : letter.char;
+            return span;
+        }));
+        check.hidden = false;
+    };
+
+    const showMessage = (message) => {
+        verdict.textContent = message;
+        verdict.className = 'choice-verdict is-wrong';
+        answerLink.textContent = '';
+        translit.textContent = '';
+        speakButton.hidden = true;
+        nextButton.hidden = true;
+        result.hidden = false;
+    };
+
+    const showSolved = (json) => {
+        solved = true;
+        input.readOnly = true;
+        actions.hidden = true;
+        keyboard.hidden = true;
+        verdict.textContent = json.gaveUp ? 'Ответ' : 'Верно!';
+        verdict.className = 'choice-verdict ' + (json.gaveUp ? 'is-wrong' : 'is-right');
+        answerLink.textContent = json.arabic;
+        answerLink.href = json.entryUrl;
+        translit.textContent = json.transliteration || '';
+        speakButton.hidden = false;
+        speakButton.dataset.speak = json.arabic;
+        if (json.audio) {
+            speakButton.dataset.audio = json.audio;
+        } else {
+            delete speakButton.dataset.audio;
+        }
+        nextButton.hidden = false;
+        result.hidden = false;
+        if (!json.gaveUp) {
+            check.hidden = true;
+        }
+        showScore(json.score);
+        nextButton.focus();
+        speakButton.click();
+    };
+
+    const loadNext = async () => {
+        if (busy) {
+            return;
+        }
+        busy = true;
+        nextButton.disabled = true;
+        try {
+            const response = await fetch(form.action, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+            const json = await response.json().catch(() => ({}));
+            if (!response.ok || !json.question) {
+                window.location.reload();
+                return;
+            }
+            const q = json.question;
+            token.value = q.token;
+            prompt.textContent = q.prompt;
+            promptDe.textContent = q.translation_de || '';
+            promptDe.hidden = !q.translation_de;
+            input.value = '';
+            input.readOnly = false;
+            check.hidden = true;
+            letters.replaceChildren();
+            actions.hidden = false;
+            keyboard.hidden = false;
+            result.hidden = true;
+            solved = false;
+            showScore(q.score);
+            input.focus();
+        } catch (e) {
+            showMessage('Нет связи с сервером.');
+        } finally {
+            busy = false;
+            nextButton.disabled = false;
+        }
+    };
+
+    const send = async (giveUp) => {
+        if (busy || solved) {
+            return;
+        }
+        const data = new FormData(form);
+        if (giveUp) {
+            data.set('give_up', '1');
+        } else if (input.value.trim() === '') {
+            input.focus();
+            return;
+        }
+        busy = true;
+        actions.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        let stale = false;
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST',
+                body: data,
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+            });
+            const json = await response.json().catch(() => ({}));
+            if (response.ok && json.solved) {
+                showSolved(json);
+            } else if (response.ok) {
+                result.hidden = true;
+                showLetters(json.letters);
+                input.focus();
+            } else if (json.stale) {
+                stale = true;
+            } else {
+                showMessage(json.error || 'Не проверилось (' + response.status + ').');
+            }
+        } catch (e) {
+            showMessage('Нет связи с сервером.');
+        } finally {
+            busy = false;
+            actions.querySelectorAll('button').forEach((b) => { b.disabled = false; });
+            if (stale) {
+                loadNext();
+            }
+        }
+    };
+
+    form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (solved) {
+            loadNext();
+            return;
+        }
+        send(event.submitter && event.submitter.name === 'give_up');
+    });
+    nextButton.addEventListener('click', loadNext);
+});

@@ -9,6 +9,7 @@ use Arab\Http\EntryController;
 use Arab\Http\PracticeController;
 use Arab\Http\RecordingController;
 use Arab\Http\SuggestController;
+use Arab\Http\TypingController;
 use Arab\Http\VariantController;
 use Throwable;
 
@@ -49,6 +50,8 @@ final class Router
             ['GET', '#^/practice$#', PracticeController::class, 'index'],
             ['GET', '#^/practice/choice$#', PracticeController::class, 'choice'],
             ['POST', '#^/practice/choice$#', PracticeController::class, 'answer'],
+            ['GET', '#^/practice/typing$#', TypingController::class, 'show'],
+            ['POST', '#^/practice/typing$#', TypingController::class, 'check'],
 
             ['POST', '#^/api/suggest$#', SuggestController::class, 'suggest'],
         ];

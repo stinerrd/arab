@@ -21,9 +21,6 @@ final class Choice
 {
     public const OPTIONS = 5;
 
-    /** Сколько последних загаданных не повторять, если словарь позволяет. */
-    public const RECENT = 5;
-
     /**
      * @param list<array{id: int, kind: string, arabic_plain: string, translation_ru: string, part_of_speech: ?string}> $pool
      * @param list<int> $recent id последних загаданных, новые в конце
@@ -35,11 +32,7 @@ final class Choice
             return null;
         }
 
-        // Последние загаданные — в конец очереди, а не прочь: в маленьком
-        // словаре годными могут оказаться только они.
-        $recent = array_flip(array_slice($recent, -min(self::RECENT, count($pool) - 1)));
-        $shuffled = $random->shuffleArray($pool);
-        usort($shuffled, static fn(array $a, array $b): int => isset($recent[$a['id']]) <=> isset($recent[$b['id']]));
+        $shuffled = Queue::order($pool, $recent, $random);
 
         foreach ($shuffled as $target) {
             $distractors = self::distractors($shuffled, $target);

@@ -97,6 +97,24 @@ abstract class Controller
         });
     }
 
+    /**
+     * Звук слова, как у кнопки 🔊: запись носителя, иначе синтез из кэша,
+     * иначе null — тогда браузер читает своим голосом.
+     *
+     * @param array<string, mixed> $entry
+     */
+    protected function audioUrl(array $entry): ?string
+    {
+        $recording = $this->recordings()->firstForEntries([(int) $entry['id']])[(int) $entry['id']] ?? null;
+        if ($recording !== null) {
+            return '/audio/recordings/' . $recording;
+        }
+
+        $tts = $this->tts()->cached([[(string) $entry['arabic'], null]])['|' . $entry['arabic']] ?? null;
+
+        return $tts !== null ? '/audio/tts/' . $tts : null;
+    }
+
     protected function wantsJson(): bool
     {
         return str_contains((string) ($_SERVER['HTTP_ACCEPT'] ?? ''), 'application/json');

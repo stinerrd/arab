@@ -18,4 +18,10 @@
             <p class="hint hint-warn">Нужно хотя бы <?= $minimum ?> разных слов в словаре, сейчас <?= $words ?>.</p>
         <?php endif; ?>
     </li>
+    <li>
+        <a class="exercise" href="/practice/typing">
+            <strong>Напиши по-арабски</strong>
+            <span class="muted">Слово по-русски — набери его на арабской клавиатуре. Ошибся — исправляй, пока не выйдет.</span>
+        </a>
+    </li>
 </ul>

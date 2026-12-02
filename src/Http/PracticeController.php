@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Arab\Http;
 
 use Arab\Practice\Choice;
+use Arab\Practice\Queue;
 use Arab\Session;
 use Arab\View;
 use Random\Randomizer;
@@ -127,13 +128,12 @@ final class PracticeController extends Controller
             return null;
         }
 
-        $recent = [...($state['recent'] ?? []), $built['target']];
         $_SESSION[self::STATE] = [
             'token' => bin2hex(random_bytes(8)),
             'target' => $built['target'],
             'options' => $built['options'],
             'answered' => null,
-            'recent' => array_slice($recent, -Choice::RECENT),
+            'recent' => Queue::remember($state['recent'] ?? [], $built['target']),
             'right' => (int) ($state['right'] ?? 0),
             'total' => (int) ($state['total'] ?? 0),
         ];
@@ -168,19 +168,6 @@ final class PracticeController extends Controller
             'right' => (int) ($_SESSION[self::STATE]['right'] ?? 0),
             'total' => (int) ($_SESSION[self::STATE]['total'] ?? 0),
         ];
-    }
-
-    /** Как у кнопки 🔊: запись носителя, иначе синтез из кэша, иначе null — голос браузера. */
-    private function audioUrl(array $entry): ?string
-    {
-        $recording = $this->recordings()->firstForEntries([(int) $entry['id']])[(int) $entry['id']] ?? null;
-        if ($recording !== null) {
-            return '/audio/recordings/' . $recording;
-        }
-
-        $tts = $this->tts()->cached([[(string) $entry['arabic'], null]])['|' . $entry['arabic']] ?? null;
-
-        return $tts !== null ? '/audio/tts/' . $tts : null;
     }
 
     private function fail(string $message, int $code): never
