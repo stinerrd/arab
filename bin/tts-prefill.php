@@ -7,11 +7,16 @@ declare(strict_types=1);
  *
  *   php bin/tts-prefill.php                 до 300 текстов
  *   php bin/tts-prefill.php --limit 20
- *   php bin/tts-prefill.php --retry-failed  повторить и не прошедшие самопроверку
+ *   php bin/tts-prefill.php --retry-failed  и тексты, брошенные после
+ *                                           TtsCache::MAX_FAILED_ROUNDS неудач
  *   php bin/tts-prefill.php --dry-run       только список
  *
- * Темп — не больше 8 текстов в минуту: на каждый текст два запроса (синтез и
- * распознавание), а лимит Tier 1 — 10 запросов в минуту на модель.
+ * Не прошедшие самопроверку меньше MAX_FAILED_ROUNDS раз пробуются и без
+ * флага: каждую ночь, пока не выйдет или не кончатся попытки.
+ *
+ * Темп — 8 секунд на синтез: на каждый два запроса (синтез и распознавание к
+ * разным моделям), а лимит Tier 1 — 10 запросов в минуту на модель. Текст,
+ * который пришлось синтезировать трижды, ждёт втрое дольше.
  */
 
 require __DIR__ . '/../src/bootstrap.php';
@@ -41,6 +46,7 @@ if ($key === null) {
 $cache = new TtsCache(Db::pdo(), Config::audioDir(), Config::ttsModel(), new Ffmpeg(), new GeminiSpeech($key, Config::ttsModel(), Config::sttModel()));
 $pending = $cache->pending($limit, $retry);
 $stats = [];
+$previousAttempts = 0;
 
 foreach ($pending as $i => [$text, $style]) {
     if ($dryRun) {
@@ -48,9 +54,10 @@ foreach ($pending as $i => [$text, $style]) {
         continue;
     }
     if ($i > 0) {
-        sleep(8);
+        sleep(8 * max(1, $previousAttempts));
     }
     $status = $cache->ensure($text, $style, time(), $retry);
+    $previousAttempts = $cache->lastAttempts();
     $stats[$status] = ($stats[$status] ?? 0) + 1;
     echo date('H:i:s') . " {$status}\t" . ($style ?? 'msa') . "\t{$text}\n";
 }

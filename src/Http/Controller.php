@@ -84,7 +84,8 @@ abstract class Controller
                 fastcgi_finish_request();
             }
             ignore_user_abort(true);
-            set_time_limit(180);
+            // Текстов у слова несколько, на каждый до TtsCache::ATTEMPTS синтезов.
+            set_time_limit(600);
 
             try {
                 foreach ($tts->textsForEntry($owner, $entryId) as [$text, $style]) {

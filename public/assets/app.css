@@ -677,3 +677,9 @@ p.translit {
 .speak-native {
     border-color: var(--accent);
 }
+
+/* Синтез не прошёл самопроверку — звучит голос браузера. */
+.speak-fallback {
+    border-style: dashed;
+    opacity: 0.7;
+}

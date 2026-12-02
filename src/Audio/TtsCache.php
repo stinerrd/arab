@@ -9,12 +9,25 @@ use PDO;
 /**
  * Синтезированный звук по тексту. Ключ — sha256(модель, стиль, текст): правка
  * огласовок даёт новый ключ и новый звук, одинаковый текст в двух словах
- * синтезируется один раз. Запись, не прошедшая самопроверку распознаванием,
- * не сохраняется, а текст попадает в tts_failure — чтобы не просить его
- * заново каждую ночь.
+ * синтезируется один раз.
+ *
+ * Запись, не прошедшая самопроверку распознаванием, не сохраняется. Модель
+ * недетерминирована: тот же текст со второго раза часто читается верно,
+ * поэтому за один вызов ensure() — до ATTEMPTS синтезов. Не вышло — текст
+ * попадает в tts_failure (attempts = число таких неудачных вызовов), и ночью
+ * его пробуют снова, пока неудач меньше MAX_FAILED_ROUNDS. Дальше — только
+ * вручную, --retry-failed.
  */
 final class TtsCache
 {
+    /** Синтезов за один вызов ensure(), пока запись не пройдёт самопроверку. */
+    public const ATTEMPTS = 3;
+
+    /** Сколько неудачных вызовов ensure() терпеть, прежде чем бросить текст. */
+    public const MAX_FAILED_ROUNDS = 4;
+
+    private int $lastAttempts = 0;
+
     public function __construct(
         private readonly PDO $pdo,
         private readonly string $audioDir,
@@ -37,25 +50,25 @@ final class TtsCache
      */
     public function cached(array $texts): array
     {
-        $byKey = [];
-        foreach ($texts as [$text, $style]) {
-            $byKey[self::key($this->model, $text, $style)] = ($style ?? '') . '|' . $text;
-        }
+        return $this->lookup('tts_cache', $texts);
+    }
 
-        if ($byKey === []) {
-            return [];
-        }
+    /**
+     * Какие из текстов не прошли самопроверку и звука не имеют: у них 🔊
+     * играет голос браузера, и это стоит показать.
+     *
+     * @param list<array{0: string, 1: ?string}> $texts [текст, стиль]
+     * @return array<string, string> ключ запроса "стиль|текст" => ключ кэша
+     */
+    public function failedOf(array $texts): array
+    {
+        return $this->lookup('tts_failure', $texts);
+    }
 
-        $marks = implode(',', array_fill(0, count($byKey), '?'));
-        $st = $this->pdo->prepare("SELECT key FROM tts_cache WHERE key IN ({$marks})");
-        $st->execute(array_keys($byKey));
-
-        $result = [];
-        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $key) {
-            $result[$byKey[$key]] = $key;
-        }
-
-        return $result;
+    /** Сколько синтезов сделал последний вызов ensure() — для темпа запросов. */
+    public function lastAttempts(): int
+    {
+        return $this->lastAttempts;
     }
 
     /** @return array<string, mixed>|null */
@@ -86,13 +99,14 @@ final class TtsCache
      */
     public function ensure(string $text, ?string $style, int $now, bool $retryFailed = false): string
     {
+        $this->lastAttempts = 0;
         $key = self::key($this->model, $text, $style);
 
         if ($this->find($key) !== null) {
             return 'cached';
         }
 
-        if (!$retryFailed && $this->failed($key)) {
+        if (!$retryFailed && $this->failedRounds($key) >= self::MAX_FAILED_ROUNDS) {
             return 'skipped';
         }
 
@@ -100,17 +114,23 @@ final class TtsCache
             return 'error';
         }
 
-        try {
-            $wav = $this->synthesizer->synthesize($text, $style);
-            $heard = $this->synthesizer->transcribe($wav);
-        } catch (AudioException $e) {
-            error_log('arab: tts «' . $text . '»: ' . $e->getMessage());
+        $heardAll = [];
+        do {
+            $this->lastAttempts++;
+            try {
+                $wav = $this->synthesizer->synthesize($text, $style);
+                $heard = $this->synthesizer->transcribe($wav);
+            } catch (AudioException $e) {
+                error_log('arab: tts «' . $text . '»: ' . $e->getMessage());
 
-            return 'error';
-        }
+                return 'error';
+            }
+            $ok = SpokenMatch::matches($text, $heard, $style !== null);
+            $heardAll[] = $heard;
+        } while (!$ok && $this->lastAttempts < self::ATTEMPTS);
 
-        if (!SpokenMatch::matches($text, $heard, $style !== null)) {
-            $this->recordFailure($key, $text, 'услышано: ' . mb_substr($heard, 0, 200), $now);
+        if (!$ok) {
+            $this->recordFailure($key, $text, 'услышано: ' . mb_substr(implode(' / ', $heardAll), 0, 300), $now);
 
             return 'failed';
         }
@@ -174,7 +194,12 @@ final class TtsCache
              UNION SELECT v.arabic, d.code FROM entry_variant v JOIN dialect d ON d.id = v.dialect_id"
         )->fetchAll();
 
-        $failed = $retryFailed ? [] : array_flip($this->pdo->query('SELECT key FROM tts_failure')->fetchAll(PDO::FETCH_COLUMN));
+        $failed = [];
+        if (!$retryFailed) {
+            $st = $this->pdo->prepare('SELECT key FROM tts_failure WHERE attempts >= ?');
+            $st->execute([self::MAX_FAILED_ROUNDS]);
+            $failed = array_flip($st->fetchAll(PDO::FETCH_COLUMN));
+        }
         $cached = array_flip($this->pdo->query('SELECT key FROM tts_cache')->fetchAll(PDO::FETCH_COLUMN));
         $result = [];
 
@@ -243,12 +268,40 @@ final class TtsCache
         return $st->fetchColumn() !== false;
     }
 
-    private function failed(string $key): bool
+    private function failedRounds(string $key): int
     {
-        $st = $this->pdo->prepare('SELECT 1 FROM tts_failure WHERE key = ?');
+        $st = $this->pdo->prepare('SELECT attempts FROM tts_failure WHERE key = ?');
         $st->execute([$key]);
 
-        return $st->fetchColumn() !== false;
+        return (int) $st->fetchColumn();
+    }
+
+    /**
+     * @param 'tts_cache'|'tts_failure' $table
+     * @param list<array{0: string, 1: ?string}> $texts
+     * @return array<string, string>
+     */
+    private function lookup(string $table, array $texts): array
+    {
+        $byKey = [];
+        foreach ($texts as [$text, $style]) {
+            $byKey[self::key($this->model, $text, $style)] = ($style ?? '') . '|' . $text;
+        }
+
+        if ($byKey === []) {
+            return [];
+        }
+
+        $marks = implode(',', array_fill(0, count($byKey), '?'));
+        $st = $this->pdo->prepare("SELECT key FROM {$table} WHERE key IN ({$marks})");
+        $st->execute(array_keys($byKey));
+
+        $result = [];
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $key) {
+            $result[$byKey[$key]] = $key;
+        }
+
+        return $result;
     }
 
     private function recordFailure(string $key, string $text, string $reason, int $now): void

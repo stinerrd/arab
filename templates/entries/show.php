@@ -5,6 +5,7 @@
  * @var array<string, list<array<string, mixed>>> $recordings 'arabic' | 'plural' | 'variant:<id>' => записи
  * @var list<string> $sources
  * @var array<string, string> $ttsKeys "стиль|текст" => ключ кэша синтеза
+ * @var array<string, string> $ttsFailed "стиль|текст" => не прошли самопроверку
  */
 use Arab\ArabicText;
 use Arab\Dictionary\Grammar;
@@ -26,8 +27,12 @@ $grammar = array_filter([
 <article class="entry">
     <div class="entry-head">
         <p class="ar ar-big" lang="ar" dir="rtl"><?= View::e($entry['arabic']) ?></p>
-        <?php View::partial('partials/speak', ['text' => $entry['arabic'], 'lang' => null, 'recording' => $firstRecording('arabic'), 'tts' => $ttsKeys['|' . $entry['arabic']] ?? null]); ?>
+        <?php View::partial('partials/speak', ['text' => $entry['arabic'], 'lang' => null, 'recording' => $firstRecording('arabic'), 'tts' => $ttsKeys['|' . $entry['arabic']] ?? null, 'ttsFailed' => isset($ttsFailed['|' . $entry['arabic']])]); ?>
     </div>
+
+    <?php if ($firstRecording('arabic') === null && !isset($ttsKeys['|' . $entry['arabic']]) && isset($ttsFailed['|' . $entry['arabic']])): ?>
+        <p class="hint">Синтез этого слова не прошёл самопроверку — 🔊 читает его голосом браузера.</p>
+    <?php endif; ?>
 
     <?php if (!ArabicText::hasHarakat($entry['arabic'])): ?>
         <p class="hint hint-warn">Без огласовок: озвучка угадывает чтение и может ошибиться. <a href="/entries/<?= (int) $entry['id'] ?>/edit">Добавить огласовки</a></p>
@@ -58,7 +63,7 @@ $grammar = array_filter([
                 <dt>Мн. число</dt>
                 <dd>
                     <span class="ar-inline" lang="ar" dir="rtl"><?= View::e($entry['plural']) ?></span>
-                    <?php View::partial('partials/speak', ['text' => $entry['plural'], 'lang' => null, 'recording' => $firstRecording('plural'), 'tts' => $ttsKeys['|' . $entry['plural']] ?? null]); ?>
+                    <?php View::partial('partials/speak', ['text' => $entry['plural'], 'lang' => null, 'recording' => $firstRecording('plural'), 'tts' => $ttsKeys['|' . $entry['plural']] ?? null, 'ttsFailed' => isset($ttsFailed['|' . $entry['plural']])]); ?>
                 </dd>
             <?php endif; ?>
         </dl>
@@ -94,7 +99,7 @@ $grammar = array_filter([
             <?php foreach ($variants as $variant): ?>
                 <li>
                     <span class="ar-inline" lang="ar" dir="rtl"><?= View::e($variant['arabic']) ?></span>
-                    <?php View::partial('partials/speak', ['text' => $variant['arabic'], 'lang' => $variant['tts_lang'], 'recording' => $firstRecording('variant:' . (int) $variant['id']), 'tts' => $ttsKeys[$variant['dialect_code'] . '|' . $variant['arabic']] ?? null]); ?>
+                    <?php View::partial('partials/speak', ['text' => $variant['arabic'], 'lang' => $variant['tts_lang'], 'recording' => $firstRecording('variant:' . (int) $variant['id']), 'tts' => $ttsKeys[$variant['dialect_code'] . '|' . $variant['arabic']] ?? null, 'ttsFailed' => isset($ttsFailed[$variant['dialect_code'] . '|' . $variant['arabic']])]); ?>
                     <?php if ($variant['transliteration'] !== null): ?>
                         <span class="translit"><?= View::e($variant['transliteration']) ?></span>
                     <?php endif; ?>

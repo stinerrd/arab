@@ -1,4 +1,8 @@
-# CLAUDE.md — arab
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## arab
 
 Веб-страница для изучения арабского (MSA): личный словарь слов и фраз,
 интервальное повторение, тренировка на слух. Адрес — `arab.drepp.de`, за единым
@@ -8,7 +12,9 @@
 веба, но модель данных и правила домена взяты оттуда. При сомнениях в домене
 сверяйся с `../arabapp/CLAUDE.md`.
 
-Статус: словарь готов (этап 1), повторения ещё нет. Этапы — в `TODO.md`.
+Статус: словарь готов (этап 1), есть автозаполнение, записи носителей и
+серверный синтез речи; повторения ещё нет (`Scheduler`, сессии — этап 2).
+Этапы — в `TODO.md`.
 
 ## Команды
 
@@ -31,6 +37,10 @@ ARAB_GEMINI_API_KEY="$(pass show dimi/gemini-api-key | head -n1)" docker compose
 
 # Без Docker (нужен php8.3-sqlite3)
 ARAB_DB_PATH=/tmp/arab-dev/arab.sqlite ARAB_DEV_USER=dimi php -S 127.0.0.1:8490 router-dev.php
+
+# Звук: досинтезировать словарь, убрать файлы без ссылок
+docker compose exec php php bin/tts-prefill.php --dry-run   # --limit N, --retry-failed
+docker compose exec php php bin/audio-gc.php --dry-run
 
 # Синтаксис
 find . -name '*.php' -not -path './vendor/*' -exec php -l {} \; | grep -v 'No syntax'
@@ -309,15 +319,19 @@ find . -name '*.php' -not -path './vendor/*' -exec php -l {} \; | grep -v 'No sy
 - **Самопроверка**: запись распознаётся обратно (`ARAB_GEMINI_MODELS`,
   первая модель) и сверяется по буквам (`SpokenMatch`): для литературного —
   точное совпадение, для диалекта — расхождение до четверти букв; латиница
-  в услышанном (зачитанная инструкция) — провал. Не прошла — звук не
-  сохраняется, текст в `tts_failure`, повтор только с `--retry-failed`.
+  в услышанном (зачитанная инструкция) — провал. Модель недетерминирована:
+  за один вызов `TtsCache::ensure` — до `ATTEMPTS` (3) синтезов. Не вышло —
+  звук не сохраняется, текст в `tts_failure` (`attempts` = число таких
+  вызовов); ночной прогон пробует его снова, пока неудач меньше
+  `MAX_FAILED_ROUNDS` (4), дальше — только `--retry-failed`. У такого текста
+  🔊 играет голос браузера и помечен пунктирной рамкой.
   Проба 2026-12-02: обычная flash-tts подменила حِلْو на أَهْلًا и
   зачитывала инструкции вслух — поэтому lite и поэтому проверка.
 - Когда: после сохранения слова или варианта — уже после ответа браузеру
   (`Controller::synthesizeAfterResponse`: `session_write_close` +
   `fastcgi_finish_request`), плюс ночью `bin/tts-prefill.php` (cron ставит
-  `deploy.sh`) с темпом 8 текстов в минуту — лимит Tier 1 10 запросов в
-  минуту на модель. Уборка — `bin/audio-gc.php`.
+  `deploy.sh`) с темпом 8 с на синтез — лимит Tier 1 10 запросов в минуту
+  на модель. Уборка — `bin/audio-gc.php`.
 - Отдача — `GET /audio/tts/{sha256}`, так же через `X-Accel-Redirect`.
   Кнопка 🔊 получает адрес синтеза, только если он уже в кэше; иначе —
   голос браузера.
@@ -339,8 +353,6 @@ find . -name '*.php' -not -path './vendor/*' -exec php -l {} \; | grep -v 'No sy
 - Шрифт арабского — системный (`--ar-font` в `app.css`). Проверка вёрстки
   headless-браузером без арабского шрифта показывает несоединённые буквы —
   это шрифт контейнера, не код: для снимков ставить `font-noto-arabic`.
-- Серверная озвучка с кэшем (одинаковый голос на всех устройствах) — позже,
-  см. `TODO.md`.
 
 ## Доступ и безопасность
 

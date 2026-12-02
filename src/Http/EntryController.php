@@ -30,7 +30,8 @@ final class EntryController extends Controller
             'filter' => $filter,
             'entries' => $result['items'],
             'recordingIds' => $this->recordings()->firstForEntries(array_map(static fn(array $e): int => (int) $e['id'], $result['items'])),
-            'ttsKeys' => $this->tts()->cached(array_map(static fn(array $e): array => [(string) $e['arabic'], null], $result['items'])),
+            'ttsKeys' => $this->tts()->cached($texts = array_map(static fn(array $e): array => [(string) $e['arabic'], null], $result['items'])),
+            'ttsFailed' => $this->tts()->failedOf($texts),
             'total' => $result['total'],
             'categories' => $categories,
             'activeCategory' => $activeCategory,
@@ -73,7 +74,8 @@ final class EntryController extends Controller
             'dialects' => $this->variants()->dialects(),
             'recordings' => $recordings,
             'sources' => $this->recordings()->sources($this->owner),
-            'ttsKeys' => $this->tts()->cached($this->tts()->textsForEntry($this->owner, $id)),
+            'ttsKeys' => $this->tts()->cached($texts = $this->tts()->textsForEntry($this->owner, $id)),
+            'ttsFailed' => $this->tts()->failedOf($texts),
         ]);
     }
 

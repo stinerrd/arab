@@ -62,18 +62,39 @@ final class TtsCacheTest extends TestCase
         self::assertSame(2, $this->synth->calls);
     }
 
-    public function testMismatchIsNotSavedAndNotRetried(): void
+    public function testMismatchIsRetriedWithinOneCall(): void
     {
+        $this->synth->heardQueue = ['أَهْلًا', 'أَهْلًا'];
+
+        self::assertSame('created', $this->cache->ensure('حِلْو', null, 1000));
+        self::assertSame(3, $this->synth->calls);
+        self::assertSame(3, $this->cache->lastAttempts());
+        self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM tts_failure')->fetchColumn());
+    }
+
+    public function testMismatchIsNotSavedAndGivenUpAfterMaxRounds(): void
+    {
+        (new Entries($this->pdo, new Categories($this->pdo)))
+            ->create('dimi', EntryForm::fromPost(['kind' => 'word', 'arabic' => 'حِلْو', 'translation_ru' => 'сладкий']), 1000);
         $this->synth->heard = 'أَهْلًا';
 
-        self::assertSame('failed', $this->cache->ensure('حِلْو', null, 1000));
+        for ($round = 1; $round <= TtsCache::MAX_FAILED_ROUNDS; $round++) {
+            self::assertSame('failed', $this->cache->ensure('حِلْو', null, 1000));
+            self::assertSame(TtsCache::ATTEMPTS, $this->cache->lastAttempts());
+            self::assertSame(['|حِلْو' => TtsCache::key('fake-tts', 'حِلْو', null)], $this->cache->failedOf([['حِلْو', null]]));
+            self::assertCount($round < TtsCache::MAX_FAILED_ROUNDS ? 1 : 0, $this->cache->pending(10, false));
+        }
+
         self::assertSame('skipped', $this->cache->ensure('حِلْو', null, 1000));
-        self::assertSame(1, $this->synth->calls);
+        self::assertSame(0, $this->cache->lastAttempts());
+        self::assertSame(TtsCache::ATTEMPTS * TtsCache::MAX_FAILED_ROUNDS, $this->synth->calls);
         self::assertSame([], glob($this->dir . '/tts/*/*.mp3') ?: []);
+        self::assertCount(1, $this->cache->pending(10, true));
 
         $this->synth->heard = null;
         self::assertSame('created', $this->cache->ensure('حِلْو', null, 1000, true));
         self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM tts_failure')->fetchColumn());
+        self::assertSame([], $this->cache->failedOf([['حِلْو', null]]));
     }
 
     public function testTextsOfEntryAndPending(): void
@@ -110,6 +131,8 @@ final class FakeSynthesizer implements Synthesizer
 {
     public int $calls = 0;
     public ?string $heard = null;
+    /** @var list<string> что «услышать» на ближайших вызовах, потом — $heard */
+    public array $heardQueue = [];
     private string $lastText = '';
 
     public function model(): string
@@ -131,6 +154,6 @@ final class FakeSynthesizer implements Synthesizer
 
     public function transcribe(string $wav): string
     {
-        return $this->heard ?? $this->lastText;
+        return array_shift($this->heardQueue) ?? $this->heard ?? $this->lastText;
     }
 }
