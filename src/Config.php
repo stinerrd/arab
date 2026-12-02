@@ -92,6 +92,18 @@ final class Config
         return $models !== [] ? $models : ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
     }
 
+    /** Модель синтеза речи (проба 2026-12-02: lite читает по огласовкам точнее). */
+    public static function ttsModel(): string
+    {
+        return self::env('ARAB_TTS_MODEL', 'gemini-3.8-flash-lite-tts');
+    }
+
+    /** Модель для самопроверки синтеза распознаванием — первая из текстовых. */
+    public static function sttModel(): string
+    {
+        return self::geminiModels()[0];
+    }
+
     public static function suggestDailyLimit(): int
     {
         return max(1, (int) self::env('ARAB_SUGGEST_DAILY_LIMIT', '200'));

@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Arab\Http;
 
 use Arab\Audio\Ffmpeg;
+use Arab\Audio\GeminiSpeech;
 use Arab\Audio\Recordings;
+use Arab\Audio\TtsCache;
 use Arab\Config;
 use Arab\Dictionary\Categories;
 use Arab\Dictionary\Entries;
@@ -18,6 +20,7 @@ abstract class Controller
     private ?Entries $entries = null;
     private ?Variants $variants = null;
     private ?Recordings $recordings = null;
+    private ?TtsCache $tts = null;
 
     public function __construct(
         protected readonly string $owner,
@@ -43,6 +46,54 @@ abstract class Controller
     protected function recordings(): Recordings
     {
         return $this->recordings ??= new Recordings($this->pdo, Config::audioDir(), new Ffmpeg());
+    }
+
+    protected function tts(): TtsCache
+    {
+        $key = Config::geminiApiKey();
+
+        return $this->tts ??= new TtsCache(
+            $this->pdo,
+            Config::audioDir(),
+            Config::ttsModel(),
+            new Ffmpeg(),
+            $key === null ? null : new GeminiSpeech($key, Config::ttsModel(), Config::sttModel()),
+        );
+    }
+
+    /**
+     * Озвучить тексты слова после того, как ответ ушёл браузеру: сохранение
+     * не ждёт синтеза. Сессия закрывается раньше, иначе её блокировка держала
+     * бы следующий запрос до конца синтеза. Под `php -S` (нет
+     * fastcgi_finish_request) синтез идёт перед отдачей ответа.
+     */
+    protected function synthesizeAfterResponse(int $entryId): void
+    {
+        if (Config::geminiApiKey() === null) {
+            return;
+        }
+
+        $owner = $this->owner;
+        $tts = $this->tts();
+
+        register_shutdown_function(static function () use ($tts, $owner, $entryId): void {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
+            if (function_exists('fastcgi_finish_request')) {
+                fastcgi_finish_request();
+            }
+            ignore_user_abort(true);
+            set_time_limit(180);
+
+            try {
+                foreach ($tts->textsForEntry($owner, $entryId) as [$text, $style]) {
+                    $tts->ensure($text, $style, time());
+                }
+            } catch (\Throwable $e) {
+                error_log('arab: синтез после сохранения: ' . $e->getMessage());
+            }
+        });
     }
 
     protected function wantsJson(): bool

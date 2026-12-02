@@ -74,6 +74,14 @@ final class RecordingController extends Controller
         View::redirect('/entries/' . $entryId . '#recordings');
     }
 
+    /** Синтезированный звук по ключу кэша. Кэш общий, в словарь не пишет. */
+    public function playTts(string $key): void
+    {
+        $row = $this->tts()->find($key) ?? View::error(404, 'Звука нет.');
+        $this->tts()->touch($key, time());
+        $this->send($row['path'], $this->tts()->absolutePath($row));
+    }
+
     /**
      * Отдача файла после проверки владельца. В Docker файл отдаёт nginx
      * (X-Accel-Redirect → internal location /_audio/): он умеет Range, без
@@ -83,13 +91,16 @@ final class RecordingController extends Controller
     public function play(int $id): void
     {
         $recording = $this->recordings()->find($this->owner, $id) ?? View::error(404, 'Такой записи нет.');
-        $file = $this->recordings()->absolutePath($recording);
+        $this->send($recording['path'], $this->recordings()->absolutePath($recording));
+    }
 
+    private function send(string $relative, string $file): never
+    {
         header('Content-Type: audio/mpeg');
         header('Cache-Control: private, max-age=31536000, immutable');
 
         if (Config::xAccel()) {
-            header('X-Accel-Redirect: /_audio/' . $recording['path']);
+            header('X-Accel-Redirect: /_audio/' . $relative);
 
             exit;
         }

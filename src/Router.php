@@ -43,6 +43,7 @@ final class Router
             ['POST', '#^/entries/(\d+)/recordings$#', RecordingController::class, 'create'],
             ['POST', '#^/recordings/(\d+)/delete$#', RecordingController::class, 'delete'],
             ['GET', '#^/audio/recordings/(\d+)$#', RecordingController::class, 'play'],
+            ['GET', '#^/audio/tts/([0-9a-f]{64})$#', RecordingController::class, 'playTts'],
 
             ['POST', '#^/api/suggest$#', SuggestController::class, 'suggest'],
         ];
@@ -98,7 +99,10 @@ final class Router
                 continue;
             }
 
-            $args = array_map('intval', array_slice($m, 1));
+            $args = array_map(
+                static fn(string $v): int|string => ctype_digit($v) && strlen($v) < 19 ? (int) $v : $v,
+                array_slice($m, 1),
+            );
             (new $controller($user, Db::pdo()))->$action(...$args);
 
             return;

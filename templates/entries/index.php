@@ -6,6 +6,7 @@
  * @var list<array<string, mixed>> $categories
  * @var array<string, mixed>|null $activeCategory
  * @var array<int, int> $recordingIds entry_id => id записи носителя
+ * @var array<string, string> $ttsKeys "стиль|текст" => ключ кэша синтеза
  */
 use Arab\ArabicText;
 use Arab\Dictionary\Categories;
@@ -67,7 +68,7 @@ $pages = max(1, (int) ceil($total / EntryFilter::PAGE_SIZE));
             <li class="entry-row">
                 <div class="entry-ar">
                     <a class="ar" lang="ar" dir="rtl" href="/entries/<?= (int) $entry['id'] ?>"><?= View::e($entry['arabic']) ?></a>
-                    <?php View::partial('partials/speak', ['text' => $entry['arabic'], 'lang' => null, 'recording' => $recordingIds[(int) $entry['id']] ?? null]); ?>
+                    <?php View::partial('partials/speak', ['text' => $entry['arabic'], 'lang' => null, 'recording' => $recordingIds[(int) $entry['id']] ?? null, 'tts' => $ttsKeys['|' . $entry['arabic']] ?? null]); ?>
                 </div>
                 <div class="entry-main">
                     <a class="entry-translation" href="/entries/<?= (int) $entry['id'] ?>"><?= View::e($entry['translation_ru']) ?></a>

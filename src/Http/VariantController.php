@@ -14,6 +14,7 @@ final class VariantController extends Controller
     {
         try {
             $this->variants()->add($this->owner, $entryId, $this->post(), time());
+            $this->synthesizeAfterResponse($entryId);
             Session::flash('Вариант добавлен.');
         } catch (DomainException $e) {
             Session::flash($e->getMessage(), 'error');
@@ -38,6 +39,7 @@ final class VariantController extends Controller
 
         try {
             $this->variants()->update($this->owner, $id, $this->post(), time());
+            $this->synthesizeAfterResponse((int) $variant['entry_id']);
             Session::flash('Вариант сохранён.');
         } catch (DomainException $e) {
             Session::flash($e->getMessage(), 'error');

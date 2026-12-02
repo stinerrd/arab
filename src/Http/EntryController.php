@@ -30,6 +30,7 @@ final class EntryController extends Controller
             'filter' => $filter,
             'entries' => $result['items'],
             'recordingIds' => $this->recordings()->firstForEntries(array_map(static fn(array $e): int => (int) $e['id'], $result['items'])),
+            'ttsKeys' => $this->tts()->cached(array_map(static fn(array $e): array => [(string) $e['arabic'], null], $result['items'])),
             'total' => $result['total'],
             'categories' => $categories,
             'activeCategory' => $activeCategory,
@@ -72,6 +73,7 @@ final class EntryController extends Controller
             'dialects' => $this->variants()->dialects(),
             'recordings' => $recordings,
             'sources' => $this->recordings()->sources($this->owner),
+            'ttsKeys' => $this->tts()->cached($this->tts()->textsForEntry($this->owner, $id)),
         ]);
     }
 
@@ -129,6 +131,7 @@ final class EntryController extends Controller
         }
 
         $this->addSuggestedVariants($id);
+        $this->synthesizeAfterResponse($id);
 
         $entry = $this->entries()->find($this->owner, $id);
         Session::flash('Сохранено: ' . $form->values['arabic'] . ' — ' . $form->values['translation_ru']);

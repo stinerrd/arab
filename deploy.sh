@@ -122,6 +122,34 @@ done
 echo "Step 8: миграции..."
 "${DC[@]}" exec -T php php /app/bin/migrate.php
 
+echo "Step 8a: ночные задачи в crontab..."
+# Добавляются по метке, существующие строки не трогаются. Проверка длины —
+# защита от того, чтобы пустой вывод `crontab -l` (сбой) не затёр чужие
+# задания (приём из tandemlp/deploy.sh).
+install_cron() {
+  local mark="$1" line="$2" existing new_crontab before after
+  existing=$(crontab -l 2>/dev/null || true)
+  if printf '%s' "$existing" | grep -qF "$mark"; then
+    echo "  уже есть: $mark"
+    return 0
+  fi
+  new_crontab=$(printf '%s\n%s\n%s\n' "$existing" "$mark" "$line" | sed '/^$/d')
+  before=$(printf '%s' "$existing" | grep -c '' || true)
+  after=$(printf '%s' "$new_crontab" | grep -c '' || true)
+  if [ "$after" -lt "$((before + 2))" ]; then
+    echo "  ОШИБКА: новый crontab короче прежнего — не записываю. Добавь вручную:"
+    echo "    $mark"
+    echo "    $line"
+    return 1
+  fi
+  printf '%s\n' "$new_crontab" | crontab -
+  echo "  установлено: $line"
+}
+install_cron "# arab: досинтезация звука" \
+  "17 3 * * * docker exec arab_php php /app/bin/tts-prefill.php 2>&1 | logger -t arab-tts"
+install_cron "# arab: уборка звука" \
+  "47 4 * * * docker exec arab_php php /app/bin/audio-gc.php 2>&1 | logger -t arab-audio-gc"
+
 echo "Step 9: healthcheck..."
 sleep 1
 code=$(docker exec arab_nginx sh -c \
