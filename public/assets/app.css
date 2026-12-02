@@ -1,0 +1,64 @@
+:root {
+    --bg: #fbfaf7;
+    --fg: #1f2328;
+    --muted: #6b7280;
+    --accent: #0f766e;
+    --line: #e5e2da;
+    color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --bg: #16181c;
+        --fg: #e6e6e6;
+        --muted: #9ca3af;
+        --accent: #2dd4bf;
+        --line: #2c2f36;
+    }
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+a {
+    color: var(--accent);
+}
+
+.top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.75rem 1rem;
+    border-bottom: 1px solid var(--line);
+}
+
+.brand {
+    font-size: 1.5rem;
+    text-decoration: none;
+}
+
+.user {
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+
+main {
+    max-width: 48rem;
+    margin: 0 auto;
+    padding: 1rem;
+}
+
+/* Арабский крупно: огласовки мелкие, при обычном размере их не видно. */
+.ar {
+    font-family: "Noto Naskh Arabic", "Geeza Pro", "Arabic Typesetting", serif;
+    font-size: 2rem;
+    line-height: 2;
+}

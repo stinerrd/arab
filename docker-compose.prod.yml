@@ -1,0 +1,52 @@
+# Боевой стек на drepp.de: php-fpm + nginx за Traefik.
+#
+#   ./deploy.sh
+#
+# Код монтируется из рабочей копии: деплой — это git pull. База лежит ВНЕ
+# рабочей копии (ARAB_DATA_DIR): git clean или пересоздание клона не должны
+# уносить словарь. Порт наружу не публикуется — только через Traefik.
+
+services:
+  php:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: arab-php:prod
+    container_name: arab_php
+    restart: unless-stopped
+    user: "${ARAB_UID:?set ARAB_UID in .env}:${ARAB_GID:?set ARAB_GID in .env}"
+    environment:
+      ARAB_DB_PATH: /data/arab.sqlite
+      ARAB_BASE_URL: https://${ARAB_HOST:?set ARAB_HOST in .env}
+      # Адрес Traefik в сети traefik. Пусто — вход закрыт целиком (см. Auth).
+      ARAB_TRUSTED_PROXIES: ${ARAB_TRUSTED_PROXIES:?set ARAB_TRUSTED_PROXIES to the Traefik container IP}
+      ARAB_SSO_LOGIN_URL: ${ARAB_SSO_LOGIN_URL:-https://login.drepp.de/}
+    volumes:
+      - .:/app:ro
+      - ${ARAB_DATA_DIR:?set ARAB_DATA_DIR in .env}:/data
+    networks: [arab]
+
+  nginx:
+    image: nginx:1.29-alpine
+    container_name: arab_nginx
+    restart: unless-stopped
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./public:/app/public:ro
+    depends_on: [php]
+    networks: [arab, traefik]
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.arab.rule=Host(`${ARAB_HOST}`)"
+      - "traefik.http.routers.arab.entrypoints=websecure"
+      - "traefik.http.routers.arab.tls=true"
+      - "traefik.docker.network=traefik"
+      - "traefik.http.services.arab.loadbalancer.server.port=80"
+      # Порядок обязателен: strip-remote первым вырезает присланный снаружи
+      # Remote-User, иначе вход без пароля получит любой.
+      - "traefik.http.routers.arab.middlewares=strip-remote@file,sso-logout@file,authelia@docker"
+
+networks:
+  arab:
+  traefik:
+    external: true

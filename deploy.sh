@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+#
+# Деплой arab на drepp.de.
+#
+#   ./deploy.sh            pull + миграции (с копией базы) + up + проверки
+#   ./deploy.sh --no-pull  без git pull
+#   ./deploy.sh --dry-run  показать, что будет сделано, ничего не меняя
+#
+# Тело в main(): git pull перезаписывает этот же файл, а bash читает скрипт
+# порциями — без функции выполнение поехало бы с середины новой версии
+# (приём из pomojka/deploy.sh).
+
+set -euo pipefail
+
+main() {
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+COMPOSE_FILE="docker-compose.prod.yml"
+
+PULL=1
+DRY_RUN=0
+
+for arg in "$@"; do
+  case "$arg" in
+    --no-pull) PULL=0 ;;
+    --dry-run) DRY_RUN=1 ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    *) echo "Unknown option: $arg"; exit 2 ;;
+  esac
+done
+
+cd "$REPO_DIR"
+
+echo "Step 1: docker compose..."
+if docker compose version &>/dev/null; then
+  DC=(docker compose -f "$COMPOSE_FILE")
+else
+  echo "ERROR: docker compose не установлен"
+  exit 1
+fi
+
+echo "Step 2: .env..."
+if [ ! -f .env ]; then
+  echo "ERROR: .env нет. cp .env.example .env && chmod 600 .env && nano .env"
+  exit 1
+fi
+missing=""
+for var in ARAB_HOST ARAB_DATA_DIR ARAB_UID ARAB_GID ARAB_TRUSTED_PROXIES; do
+  grep -qE "^${var}=.+" .env || missing="$missing $var"
+done
+if [ -n "$missing" ]; then
+  echo "ERROR: в .env не заполнено:$missing"
+  exit 1
+fi
+if grep -qE '^ARAB_DEV_USER=.+' .env; then
+  echo "ERROR: в .env задан ARAB_DEV_USER — это обход единого входа. Убери строку."
+  exit 1
+fi
+ARAB_HOST="$(grep -E '^ARAB_HOST=' .env | cut -d= -f2-)"
+ARAB_DATA_DIR="$(grep -E '^ARAB_DATA_DIR=' .env | cut -d= -f2-)"
+PUBLIC_URL="https://${ARAB_HOST}/"
+echo "  OK"
+
+if [ "$PULL" -eq 1 ]; then
+  echo "Step 3: git pull..."
+  if [ "$DRY_RUN" -eq 0 ]; then
+    git pull --ff-only origin main
+  else
+    git fetch origin main
+  fi
+fi
+
+echo "Step 4: PHP syntax..."
+lint_failed=0
+while IFS= read -r f; do
+  if ! php -l "$f" > /dev/null 2>&1; then
+    echo "  SYNTAX ERROR: $f"
+    lint_failed=1
+  fi
+done < <(find . -name "*.php" -not -path "./.git/*" -not -path "./vendor/*")
+if [ "$lint_failed" -ne 0 ]; then
+  echo "ERROR: синтаксические ошибки, деплой остановлен"
+  exit 1
+fi
+echo "  OK"
+
+if [ "$DRY_RUN" -eq 1 ]; then
+  echo "Would run:"
+  echo "  mkdir -p ${ARAB_DATA_DIR} (chmod 700)"
+  echo "  ${DC[*]} up -d --build"
+  echo "  ${DC[*]} exec -T php php /app/bin/migrate.php"
+  exit 0
+fi
+
+echo "Step 5: каталог данных ${ARAB_DATA_DIR}..."
+if [ ! -d "$ARAB_DATA_DIR" ]; then
+  mkdir -p "$ARAB_DATA_DIR"
+  chmod 700 "$ARAB_DATA_DIR"
+  echo "  создан"
+else
+  echo "  есть"
+fi
+
+echo "Step 6: контейнеры..."
+"${DC[@]}" up -d --build
+# Смонтированный файл конфигурации привязан к inode, а git pull заменяет файл
+# новым: без пересоздания nginx остался бы на старой версии.
+"${DC[@]}" up -d --force-recreate --no-deps nginx
+"${DC[@]}" exec -T nginx nginx -t
+
+echo "Step 7: ожидание php..."
+for i in $(seq 1 15); do
+  if "${DC[@]}" exec -T php php -r 'exit(0);' &>/dev/null; then
+    break
+  fi
+  sleep 1
+done
+
+echo "Step 8: миграции..."
+"${DC[@]}" exec -T php php /app/bin/migrate.php
+
+echo "Step 9: healthcheck..."
+sleep 1
+code=$(docker exec arab_nginx sh -c \
+  'wget -q -S -O /dev/null http://127.0.0.1/health 2>&1 | awk "/^  HTTP/ {print \$2; exit}"' \
+  2>/dev/null || echo "000")
+echo "  контейнер: HTTP ${code:-000}"
+if [ "${code:-000}" != "200" ]; then
+  "${DC[@]}" logs --tail 30 php nginx || true
+  exit 1
+fi
+
+echo "Step 10: без входа страница закрыта..."
+public_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 "$PUBLIC_URL" || echo "000")
+forged_code=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 10 -H 'Remote-User: intruder' "$PUBLIC_URL" || echo "000")
+echo "  без входа: HTTP $public_code, с поддельным Remote-User: HTTP $forged_code"
+for c in "$public_code" "$forged_code"; do
+  if [ "$c" = "200" ]; then
+    echo "ОШИБКА: страница отдала 200 без входа. Проверь метки Traefik (strip-remote@file первым)."
+    exit 1
+  fi
+done
+
+echo "Готово: $PUBLIC_URL"
+
+}
+
+main "$@"

@@ -3,20 +3,10 @@
 Этапы идут по порядку: после каждого страницей уже можно пользоваться.
 v1 = этапы 0–2.
 
-## 0. Каркас
+## 0. Каркас — готово
 
-- Локально нет `pdo_sqlite`: `sudo apt install php8.3-sqlite3`.
-- Структура как у `tandemlp`: `public/index.php`, `src/bootstrap.php`
-  (автозагрузка `Arab\`), `Router`, `View`, `Config`, `Db`, `Auth`,
-  `router-dev.php`.
-- `Db`: SQLite по `ARAB_DB_PATH` (обязательна), WAL, `foreign_keys=ON`,
-  `busy_timeout`.
-- `bin/migrate.php` (`--status`, `--dry-run`), копия базы через `VACUUM INTO`
-  перед применением.
-- `Auth` по `Remote-User` + `ARAB_TRUSTED_PROXIES`, CSRF для `POST`.
-- Docker: `docker-compose.yml` (локально), `docker-compose.prod.yml`, nginx,
-  Dockerfile с `pdo_sqlite`, `.env.example`, `deploy.sh`.
-- PHPUnit через Composer (`require-dev`), `.gitignore`.
+Осталось по желанию: `sudo apt install php8.3-sqlite3`, чтобы гонять тесты и
+`php -S` без Docker.
 
 ## 1. Словарь
 

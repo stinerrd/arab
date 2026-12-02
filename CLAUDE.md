@@ -8,7 +8,54 @@
 веба, но модель данных и правила домена взяты оттуда. При сомнениях в домене
 сверяйся с `../arabapp/CLAUDE.md`.
 
-Статус: только план. Этапы — в `TODO.md`.
+Статус: каркас готов (этап 0), словаря ещё нет. Этапы — в `TODO.md`.
+
+## Команды
+
+```bash
+# Локально в Docker: http://localhost:8490, база — var/data/arab.sqlite
+cp .env.example .env               # ARAB_DEV_USER=dimi — вход в обход Authelia
+mkdir -p var/data
+docker compose up -d --build
+docker compose exec php php bin/migrate.php            # применить (с копией базы)
+docker compose exec php php bin/migrate.php --status
+docker compose exec php php bin/migrate.php --dry-run
+
+# Тесты — в контейнере: локальному PHP не хватает pdo_sqlite
+composer install --ignore-platform-req=ext-pdo_sqlite  # один раз
+docker run --rm -u 1000:1000 -v "$PWD":/app -w /app arab-php:dev php vendor/bin/phpunit
+docker run --rm -u 1000:1000 -v "$PWD":/app -w /app arab-php:dev php vendor/bin/phpunit --filter AuthTest
+
+# Без Docker (нужен php8.3-sqlite3)
+ARAB_DB_PATH=/tmp/arab-dev/arab.sqlite ARAB_DEV_USER=dimi php -S 127.0.0.1:8490 router-dev.php
+
+# Синтаксис
+find . -name '*.php' -not -path './vendor/*' -exec php -l {} \; | grep -v 'No syntax'
+
+# Деплой на сервере
+./deploy.sh --dry-run
+./deploy.sh
+```
+
+## Устройство
+
+- `public/index.php` → `Arab\Router`. Маршруты — `match` в `Router::route`.
+  Вход проверяется **до** разбора маршрутов, мимо входа только `/health`.
+  Любой `POST` проверяется на CSRF там же (`_csrf` в форме).
+- `View::page(шаблон, заголовок, переменные)` — шаблон из `templates/` в
+  `layout.php`. Всё внешнее — через `View::e()`. Статика — через
+  `View::asset()` (версия по `filemtime`, nginx кеширует `/assets/` на год).
+- CSP без `unsafe-inline` ни для скриптов, ни для стилей: инлайн-`<script>`
+  и `style=""` не работают, всё в `public/assets/`.
+- `Db::connect()` — единственное место с PRAGMA; тесты получают ту же базу на
+  `:memory:`. `Migrator` применяет каждую миграцию в транзакции и после неё
+  проверяет `PRAGMA foreign_key_check`.
+- Контейнер `php` работает под uid владельца (`ARAB_UID`/`ARAB_GID`), а не
+  `www-data`: база, `-wal` и копии перед миграциями принадлежат тому же
+  пользователю, а `docker compose exec` для миграций не создаёт файл от root,
+  который php-fpm потом не может писать.
+- На проде код смонтирован `:ro`, писать php может только в `/data`
+  (`ARAB_DATA_DIR` на хосте).
 
 ## Что это
 
