@@ -1,0 +1,240 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Arab\Dictionary;
+
+use Arab\ArabicText;
+use Arab\Text;
+use DomainException;
+use PDO;
+
+/**
+ * Категории владельца. Плоский список; имя по-русски и/или по-арабски.
+ */
+final class Categories
+{
+    public function __construct(private readonly PDO $pdo)
+    {
+    }
+
+    /** @return list<array<string, mixed>> с полем entry_count */
+    public function all(string $owner): array
+    {
+        $st = $this->pdo->prepare(
+            'SELECT c.id, c.name_ru, c.name_ar, COUNT(ec.entry_id) AS entry_count
+               FROM category c
+               LEFT JOIN entry_category ec ON ec.category_id = c.id
+              WHERE c.owner = ?
+              GROUP BY c.id
+              ORDER BY COALESCE(c.name_ru_key, c.name_ar_plain)'
+        );
+        $st->execute([$owner]);
+
+        return $st->fetchAll();
+    }
+
+    /** @return array<string, mixed>|null */
+    public function find(string $owner, int $id): ?array
+    {
+        $st = $this->pdo->prepare('SELECT id, name_ru, name_ar FROM category WHERE owner = ? AND id = ?');
+        $st->execute([$owner, $id]);
+        $row = $st->fetch();
+
+        return $row === false ? null : $row;
+    }
+
+    /**
+     * Только те id, что принадлежат владельцу. Чужой id из подделанной формы
+     * молча отбрасывается.
+     *
+     * @param list<int> $ids
+     * @return list<int>
+     */
+    public function ownedIds(string $owner, array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $st = $this->pdo->prepare("SELECT id FROM category WHERE owner = ? AND id IN ({$marks})");
+        $st->execute([$owner, ...$ids]);
+
+        return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    /**
+     * Имена из формы слова → id. Существующая категория находится по ключу
+     * («Оружие» = «оружие», арабское — без огласовок), новая создаётся.
+     * «холодное оружие / سلاح أبيض» — одна категория с двумя именами; у
+     * найденной категории недостающее второе имя дописывается.
+     *
+     * @param list<string> $names
+     * @return list<int>
+     */
+    public function resolve(string $owner, array $names, int $now): array
+    {
+        $ids = [];
+
+        foreach ($names as $name) {
+            [$nameRu, $nameAr] = self::parseName($name);
+
+            $byRu = $nameRu === null ? null : $this->idBy($owner, 'name_ru_key', Text::key($nameRu));
+            $byAr = $nameAr === null ? null : $this->idBy($owner, 'name_ar_plain', ArabicText::plain($nameAr));
+            $id = $byRu ?? $byAr;
+
+            if ($id === null) {
+                $id = $this->create($owner, $nameRu, $nameAr, $now);
+            } elseif ($byRu === null || $byAr === null) {
+                $this->fillMissingName($owner, $id, $nameRu, $nameAr);
+            }
+
+            $ids[] = $id;
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /**
+     * Имя из формы → [русское, арабское]. Через «/» — оба; иначе язык
+     * определяется по наличию арабских букв.
+     *
+     * @return array{?string, ?string}
+     */
+    public static function parseName(string $name): array
+    {
+        $parts = array_values(array_filter(array_map([Text::class, 'nullable'], explode('/', $name))));
+        $arabic = array_values(array_filter($parts, [ArabicText::class, 'containsArabic']));
+        $other = array_values(array_filter($parts, static fn(string $p): bool => !ArabicText::containsArabic($p)));
+
+        if (count($parts) > 1 && $arabic !== [] && $other !== []) {
+            return [$other[0], $arabic[0]];
+        }
+
+        $whole = Text::nullable($name);
+
+        return ArabicText::containsArabic($whole) ? [null, $whole] : [$whole, null];
+    }
+
+    public function create(string $owner, ?string $nameRu, ?string $nameAr, int $now): int
+    {
+        [$nameRu, $nameAr] = $this->checked($owner, $nameRu, $nameAr, null);
+
+        $st = $this->pdo->prepare(
+            'INSERT INTO category (owner, name_ru, name_ru_key, name_ar, name_ar_plain, created_at)
+             VALUES (?, ?, ?, ?, ?, ?)'
+        );
+        $st->execute([$owner, $nameRu, self::ruKey($nameRu), $nameAr, self::arKey($nameAr), $now]);
+
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    public function update(string $owner, int $id, ?string $nameRu, ?string $nameAr): void
+    {
+        [$nameRu, $nameAr] = $this->checked($owner, $nameRu, $nameAr, $id);
+
+        $st = $this->pdo->prepare(
+            'UPDATE category SET name_ru = ?, name_ru_key = ?, name_ar = ?, name_ar_plain = ?
+              WHERE owner = ? AND id = ?'
+        );
+        $st->execute([$nameRu, self::ruKey($nameRu), $nameAr, self::arKey($nameAr), $owner, $id]);
+    }
+
+    private function fillMissingName(string $owner, int $id, ?string $nameRu, ?string $nameAr): void
+    {
+        $current = $this->find($owner, $id);
+
+        if ($current === null) {
+            return;
+        }
+
+        $ru = $current['name_ru'] ?? $nameRu;
+        $ar = $current['name_ar'] ?? $nameAr;
+
+        if ($ru === $current['name_ru'] && $ar === $current['name_ar']) {
+            return;
+        }
+
+        try {
+            $this->update($owner, $id, $ru, $ar);
+        } catch (DomainException) {
+            // Второе имя уже занято другой категорией — оставляем как было.
+        }
+    }
+
+    /** Слова остаются, пропадает только их связь с категорией. */
+    public function delete(string $owner, int $id): bool
+    {
+        $st = $this->pdo->prepare('DELETE FROM category WHERE owner = ? AND id = ?');
+        $st->execute([$owner, $id]);
+
+        return $st->rowCount() > 0;
+    }
+
+    /** @param array<string, mixed> $category */
+    public static function label(array $category): string
+    {
+        $parts = array_filter([$category['name_ru'] ?? null, $category['name_ar'] ?? null]);
+
+        return implode(' · ', $parts);
+    }
+
+    /**
+     * @return array{?string, ?string}
+     * @throws DomainException с текстом для пользователя
+     */
+    private function checked(string $owner, ?string $nameRu, ?string $nameAr, ?int $selfId): array
+    {
+        $nameRu = Text::nullable($nameRu);
+        $nameAr = Text::nullable($nameAr);
+
+        if ($nameRu === null && $nameAr === null) {
+            throw new DomainException('У категории должно быть имя — по-русски или по-арабски.');
+        }
+
+        foreach ([$nameRu, $nameAr] as $name) {
+            if ($name !== null && mb_strlen($name) > EntryForm::MAX_CATEGORY_NAME) {
+                throw new DomainException('Имя категории не длиннее ' . EntryForm::MAX_CATEGORY_NAME . ' символов.');
+            }
+        }
+
+        if ($nameAr !== null && !ArabicText::containsArabic($nameAr)) {
+            throw new DomainException('Арабское имя — арабскими буквами.');
+        }
+
+        if ($nameRu !== null && ArabicText::containsArabic($nameRu)) {
+            throw new DomainException('Арабские буквы — в поле арабского имени.');
+        }
+
+        $clashRu = $nameRu === null ? null : $this->idBy($owner, 'name_ru_key', (string) self::ruKey($nameRu));
+        $clashAr = $nameAr === null ? null : $this->idBy($owner, 'name_ar_plain', (string) self::arKey($nameAr));
+
+        foreach ([$clashRu, $clashAr] as $clash) {
+            if ($clash !== null && $clash !== $selfId) {
+                throw new DomainException('Такая категория уже есть.');
+            }
+        }
+
+        return [$nameRu, $nameAr];
+    }
+
+    private function idBy(string $owner, string $column, string $key): ?int
+    {
+        $st = $this->pdo->prepare("SELECT id FROM category WHERE owner = ? AND {$column} = ?");
+        $st->execute([$owner, $key]);
+        $id = $st->fetchColumn();
+
+        return $id === false ? null : (int) $id;
+    }
+
+    private static function ruKey(?string $name): ?string
+    {
+        return $name === null ? null : Text::key($name);
+    }
+
+    private static function arKey(?string $name): ?string
+    {
+        return $name === null ? null : ArabicText::plain($name);
+    }
+}

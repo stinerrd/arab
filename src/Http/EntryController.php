@@ -1,0 +1,147 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Arab\Http;
+
+use Arab\Dictionary\EntryFilter;
+use Arab\Dictionary\EntryForm;
+use Arab\Session;
+use Arab\View;
+use DomainException;
+
+final class EntryController extends Controller
+{
+    public function index(): void
+    {
+        $filter = EntryFilter::fromQuery($_GET);
+        $result = $this->entries()->search($this->owner, $filter);
+        $categories = $this->categories()->all($this->owner);
+
+        $activeCategory = null;
+        foreach ($categories as $category) {
+            if ((int) $category['id'] === $filter->categoryId) {
+                $activeCategory = $category;
+            }
+        }
+
+        View::page('entries/index', 'Словарь', [
+            'filter' => $filter,
+            'entries' => $result['items'],
+            'total' => $result['total'],
+            'categories' => $categories,
+            'activeCategory' => $activeCategory,
+        ]);
+    }
+
+    public function new(): void
+    {
+        // «Сохранить и добавить ещё» возвращает сюда с категориями прошлого
+        // слова: слова обычно вносят пачкой по одной теме.
+        $preset = [];
+        foreach (explode(',', is_string($_GET['categories'] ?? null) ? $_GET['categories'] : '') as $id) {
+            if (ctype_digit($id) && (int) $id > 0) {
+                $preset[] = (int) $id;
+            }
+        }
+
+        $preset = $this->categories()->ownedIds($this->owner, $preset);
+        $this->renderForm(EntryForm::blank($preset, is_string($_GET['kind'] ?? null) ? $_GET['kind'] : 'word'), null, []);
+    }
+
+    public function create(): void
+    {
+        $form = EntryForm::fromPost($this->post());
+        $this->save($form, null);
+    }
+
+    public function show(int $id): void
+    {
+        $entry = $this->entries()->find($this->owner, $id) ?? View::error(404, 'Такого слова нет.');
+
+        View::page('entries/show', (string) $entry['translation_ru'], [
+            'entry' => $entry,
+            'dialects' => $this->variants()->dialects(),
+        ]);
+    }
+
+    public function edit(int $id): void
+    {
+        $entry = $this->entries()->find($this->owner, $id) ?? View::error(404, 'Такого слова нет.');
+
+        $this->renderForm(EntryForm::fromEntry($entry), $id, []);
+    }
+
+    public function update(int $id): void
+    {
+        $this->entries()->find($this->owner, $id) ?? View::error(404, 'Такого слова нет.');
+
+        $this->save(EntryForm::fromPost($this->post()), $id);
+    }
+
+    public function delete(int $id): void
+    {
+        $entry = $this->entries()->find($this->owner, $id) ?? View::error(404, 'Такого слова нет.');
+        $this->entries()->delete($this->owner, $id);
+
+        Session::flash('Удалено: ' . $entry['arabic'] . ' — ' . $entry['translation_ru']);
+        View::redirect('/');
+    }
+
+    private function save(EntryForm $form, ?int $id): void
+    {
+        if (!$form->isValid()) {
+            $this->renderForm($form, $id, [], 422);
+
+            return;
+        }
+
+        if (!$form->confirmDuplicate) {
+            $duplicates = $this->entries()->duplicates($this->owner, (string) $form->values['arabic_plain'], (string) $form->values['kind'], $id);
+
+            if ($duplicates !== []) {
+                $this->renderForm($form, $id, $duplicates, 409);
+
+                return;
+            }
+        }
+
+        try {
+            if ($id === null) {
+                $id = $this->entries()->create($this->owner, $form, time());
+            } else {
+                $this->entries()->update($this->owner, $id, $form, time());
+            }
+        } catch (DomainException $e) {
+            $this->renderForm($form->withError('categories', $e->getMessage()), $id, [], 422);
+
+            return;
+        }
+
+        $entry = $this->entries()->find($this->owner, $id);
+        Session::flash('Сохранено: ' . $form->values['arabic'] . ' — ' . $form->values['translation_ru']);
+
+        if ($this->postString('next') === 'new') {
+            $ids = array_column($entry['categories'] ?? [], 'id');
+            View::redirect(View::url('/entries/new', array_filter([
+                'categories' => implode(',', $ids),
+                'kind' => $form->values['kind'] === 'phrase' ? 'phrase' : null,
+            ])));
+        }
+
+        View::redirect('/entries/' . $id);
+    }
+
+    /** @param list<array<string, mixed>> $duplicates */
+    private function renderForm(EntryForm $form, ?int $id, array $duplicates, int $status = 200): void
+    {
+        http_response_code($status);
+
+        View::page('entries/form', $id === null ? 'Новое слово' : 'Правка', [
+            'form' => $form,
+            'id' => $id,
+            'duplicates' => $duplicates,
+            'categories' => $this->categories()->all($this->owner),
+        ]);
+    }
+}

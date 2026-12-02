@@ -4,37 +4,61 @@ declare(strict_types=1);
 
 namespace Arab;
 
+use Arab\Http\CategoryController;
+use Arab\Http\EntryController;
+use Arab\Http\VariantController;
 use Throwable;
 
 final class Router
 {
+    /**
+     * Метод, шаблон пути, контроллер, действие. Группы шаблона — числовые id,
+     * они приходят в действие аргументами.
+     *
+     * @return list<array{string, string, class-string, string}>
+     */
+    private static function routes(): array
+    {
+        return [
+            ['GET', '#^/$#', EntryController::class, 'index'],
+            ['GET', '#^/entries/new$#', EntryController::class, 'new'],
+            ['POST', '#^/entries$#', EntryController::class, 'create'],
+            ['GET', '#^/entries/(\d+)$#', EntryController::class, 'show'],
+            ['GET', '#^/entries/(\d+)/edit$#', EntryController::class, 'edit'],
+            ['POST', '#^/entries/(\d+)$#', EntryController::class, 'update'],
+            ['POST', '#^/entries/(\d+)/delete$#', EntryController::class, 'delete'],
+
+            ['POST', '#^/entries/(\d+)/variants$#', VariantController::class, 'create'],
+            ['GET', '#^/variants/(\d+)/edit$#', VariantController::class, 'edit'],
+            ['POST', '#^/variants/(\d+)$#', VariantController::class, 'update'],
+            ['POST', '#^/variants/(\d+)/delete$#', VariantController::class, 'delete'],
+
+            ['GET', '#^/categories$#', CategoryController::class, 'index'],
+            ['POST', '#^/categories$#', CategoryController::class, 'create'],
+            ['POST', '#^/categories/(\d+)$#', CategoryController::class, 'update'],
+            ['POST', '#^/categories/(\d+)/delete$#', CategoryController::class, 'delete'],
+        ];
+    }
+
     public function dispatch(): void
     {
         $path = parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
         $path = is_string($path) ? rawurldecode($path) : '/';
-        $segments = array_values(array_filter(explode('/', trim($path, '/')), static fn(string $s): bool => $s !== ''));
         $method = (string) ($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
         try {
-            $this->route($method, $segments);
+            $this->route($method === 'HEAD' ? 'GET' : $method, $path);
         } catch (Throwable $e) {
             error_log('arab: ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
-
-            if (($segments[0] ?? '') === 'api') {
-                View::json(['error' => 'internal error'], 500);
-            }
 
             View::error(500, 'Что-то сломалось. Подробности — в журнале.');
         }
     }
 
-    /** @param list<string> $segments */
-    private function route(string $method, array $segments): void
+    private function route(string $method, string $path): void
     {
-        $head = $segments[0] ?? '';
-
         // Единственный маршрут мимо входа: healthcheck ходит без cookie.
-        if ($head === 'health') {
+        if ($path === '/health') {
             View::json(['status' => 'ok']);
         }
 
@@ -45,14 +69,29 @@ final class Router
             View::error(400, 'Форма устарела. Обнови страницу и отправь ещё раз.');
         }
 
-        match (true) {
-            $head === '' && $method === 'GET' => $this->home($user),
-            default => View::error(404, 'Такой страницы нет.'),
-        };
-    }
+        $pathMatched = false;
 
-    private function home(string $user): void
-    {
-        View::page('home', 'Арабский', ['user' => $user]);
+        foreach (self::routes() as [$routeMethod, $pattern, $controller, $action]) {
+            if (preg_match($pattern, $path, $m) !== 1) {
+                continue;
+            }
+
+            $pathMatched = true;
+
+            if ($routeMethod !== $method) {
+                continue;
+            }
+
+            $args = array_map('intval', array_slice($m, 1));
+            (new $controller($user, Db::pdo()))->$action(...$args);
+
+            return;
+        }
+
+        if ($pathMatched) {
+            View::error(405, 'Так к этой странице не обращаются.');
+        }
+
+        View::error(404, 'Такой страницы нет.');
     }
 }

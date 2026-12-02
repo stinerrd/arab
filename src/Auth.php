@@ -86,7 +86,7 @@ final class Auth
 
     public static function csrfToken(): string
     {
-        self::session();
+        Session::start();
 
         if (empty($_SESSION['csrf'])) {
             $_SESSION['csrf'] = bin2hex(random_bytes(32));
@@ -97,26 +97,10 @@ final class Auth
 
     public static function checkCsrf(string $token): bool
     {
-        self::session();
+        Session::start();
 
         $expected = (string) ($_SESSION['csrf'] ?? '');
 
         return $expected !== '' && hash_equals($expected, $token);
-    }
-
-    private static function session(): void
-    {
-        if (session_status() === PHP_SESSION_ACTIVE) {
-            return;
-        }
-
-        session_name('arab_session');
-        session_set_cookie_params([
-            'path' => '/',
-            'httponly' => true,
-            'samesite' => 'Lax',
-            'secure' => ($_SERVER['HTTPS'] ?? '') !== '' || ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https',
-        ]);
-        session_start();
     }
 }

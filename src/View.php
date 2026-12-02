@@ -14,7 +14,12 @@ final class View
     public static function page(string $template, string $title, array $vars = []): void
     {
         $content = self::capture($template, $vars);
-        echo self::capture('layout', ['title' => $title, 'content' => $content, 'user' => Auth::user()]);
+        echo self::capture('layout', [
+            'title' => $title,
+            'content' => $content,
+            'user' => Auth::user(),
+            'flash' => Session::takeFlash(),
+        ]);
     }
 
     /** @param array<string, mixed> $vars */
@@ -42,6 +47,25 @@ final class View
         return (string) ob_get_clean();
     }
 
+    /** @param array<string, mixed> $vars */
+    public static function partial(string $template, array $vars = []): void
+    {
+        echo self::capture($template, $vars);
+    }
+
+    /** Русское множественное: 1 слово, 2 слова, 5 слов. */
+    public static function plural(int $n, string $one, string $few, string $many): string
+    {
+        $mod10 = $n % 10;
+        $mod100 = $n % 100;
+
+        return match (true) {
+            $mod10 === 1 && $mod100 !== 11 => $one,
+            $mod10 >= 2 && $mod10 <= 4 && ($mod100 < 12 || $mod100 > 14) => $few,
+            default => $many,
+        };
+    }
+
     public static function e(?string $value): string
     {
         return htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
@@ -59,6 +83,18 @@ final class View
         return '/assets/' . ltrim($path, '/') . '?v=' . $version;
     }
 
+    /** Скрытое поле с CSRF-токеном — в каждую форму с method="post". */
+    public static function csrf(): string
+    {
+        return '<input type="hidden" name="_csrf" value="' . self::e(Auth::csrfToken()) . '">';
+    }
+
+    /** @param array<string, string|int> $params */
+    public static function url(string $path, array $params = []): string
+    {
+        return $params === [] ? $path : $path . '?' . http_build_query($params);
+    }
+
     public static function redirect(string $url): never
     {
         header('Location: ' . $url, true, 303);
@@ -73,6 +109,7 @@ final class View
             'title' => 'Ошибка ' . $code,
             'content' => self::capture('error', ['code' => $code, 'message' => $message]),
             'user' => null,
+            'flash' => [],
         ]);
 
         exit;

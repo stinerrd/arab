@@ -1,0 +1,152 @@
+<?php
+/**
+ * @var Arab\Dictionary\EntryForm $form
+ * @var int|null $id
+ * @var list<array<string, mixed>> $duplicates
+ * @var list<array<string, mixed>> $categories
+ */
+use Arab\ArabicText;
+use Arab\Dictionary\Categories;
+use Arab\Dictionary\Grammar;
+use Arab\Text;
+use Arab\View;
+
+$v = $form->values;
+$errors = $form->errors;
+$selected = array_flip($form->categoryIds);
+$grammarOpen = $v['root'] !== null || $v['plural'] !== null || $v['part_of_speech'] !== null || $v['gender'] !== null
+    || isset($errors['root']) || isset($errors['plural']);
+
+$error = static function (string $field) use ($errors): string {
+    return isset($errors[$field]) ? '<span class="field-error">' . View::e($errors[$field]) . '</span>' : '';
+};
+?>
+<h1><?= $id === null ? 'Новое слово' : 'Правка' ?></h1>
+
+<?php if ($errors !== []): ?>
+    <p class="flash flash-error" role="alert">Не сохранено — проверь отмеченные поля.</p>
+<?php endif; ?>
+
+<form class="form entry-form" method="post" action="<?= $id === null ? '/entries' : '/entries/' . (int) $id ?>">
+    <?= View::csrf() ?>
+
+    <?php if ($duplicates !== []): ?>
+        <div class="duplicates" role="alert">
+            <p><strong>Похожая запись уже есть</strong> — то же написание без огласовок:</p>
+            <ul>
+                <?php foreach ($duplicates as $dup): ?>
+                    <li><a href="/entries/<?= (int) $dup['id'] ?>" target="_blank"><span class="ar-inline" lang="ar" dir="rtl"><?= View::e($dup['arabic']) ?></span> — <?= View::e($dup['translation_ru']) ?></a></li>
+                <?php endforeach; ?>
+            </ul>
+            <label class="check">
+                <input type="checkbox" name="confirm_duplicate" value="1" required>
+                Это другое слово (омограф) — сохранить всё равно
+            </label>
+        </div>
+    <?php endif; ?>
+
+    <fieldset class="kind">
+        <legend class="sr-only">Тип</legend>
+        <?php foreach (Grammar::KINDS as $kind => $label): ?>
+            <label class="check">
+                <input type="radio" name="kind" value="<?= View::e($kind) ?>" <?= $v['kind'] === $kind ? 'checked' : '' ?>>
+                <?= View::e($label) ?>
+            </label>
+        <?php endforeach; ?>
+    </fieldset>
+
+    <label>
+        По-арабски
+        <span class="with-speak">
+            <input class="ar-input ar-input-big" id="arabic" type="text" name="arabic" lang="ar" dir="rtl" required maxlength="300"
+                   value="<?= View::e($v['arabic']) ?>" <?= $id === null ? 'autofocus' : '' ?> autocomplete="off">
+            <button type="button" class="speak" data-speak-from="#arabic" data-lang="ar" aria-label="Послушать" title="Послушать">🔊</button>
+        </span>
+        <?= $error('arabic') ?>
+        <span class="hint">С огласовками (харакат) — так озвучка прочитает верно. Без них тоже сохранится.</span>
+    </label>
+
+    <label>
+        Перевод
+        <input type="text" name="translation_ru" required maxlength="500" value="<?= View::e($v['translation_ru']) ?>" autocomplete="off">
+        <?= $error('translation_ru') ?>
+    </label>
+
+    <label>
+        Транслитерация
+        <input type="text" name="transliteration" maxlength="300" value="<?= View::e($v['transliteration']) ?>" autocomplete="off">
+        <?= $error('transliteration') ?>
+    </label>
+
+    <fieldset class="category-picker" data-category-picker>
+        <legend>Категории</legend>
+        <div class="category-options">
+            <?php foreach ($categories as $category): ?>
+                <label class="check category-option" data-search="<?= View::e(trim(Text::key($category['name_ru']) . ' ' . ArabicText::plain($category['name_ar']))) ?>">
+                    <input type="checkbox" name="categories[]" value="<?= (int) $category['id'] ?>" <?= isset($selected[(int) $category['id']]) ? 'checked' : '' ?>>
+                    <span><?= View::e(Categories::label($category)) ?></span>
+                </label>
+            <?php endforeach; ?>
+        </div>
+        <label class="new-categories">
+            Новые категории
+            <input type="text" name="new_categories[]" maxlength="500" value="<?= View::e(implode(', ', $form->newCategories)) ?>"
+                   placeholder="через запятую; два языка — через «/»: оружие / سلاح" autocomplete="off">
+        </label>
+        <?= $error('categories') ?>
+    </fieldset>
+
+    <details class="grammar-fields" <?= $grammarOpen ? 'open' : '' ?>>
+        <summary>Грамматика</summary>
+        <label>
+            Корень
+            <input class="ar-input" type="text" name="root" lang="ar" dir="rtl" maxlength="30" value="<?= View::e($v['root'] === null ? '' : implode(' ', mb_str_split($v['root']))) ?>" placeholder="ك ت ب" autocomplete="off">
+            <?= $error('root') ?>
+        </label>
+        <label>
+            Множественное число
+            <input class="ar-input" type="text" name="plural" lang="ar" dir="rtl" maxlength="300" value="<?= View::e($v['plural']) ?>" placeholder="несколько форм — через «،»" autocomplete="off">
+            <?= $error('plural') ?>
+        </label>
+        <label>
+            Часть речи
+            <select name="part_of_speech">
+                <option value="">—</option>
+                <?php foreach (Grammar::PARTS_OF_SPEECH as $key => $label): ?>
+                    <option value="<?= View::e($key) ?>" <?= $v['part_of_speech'] === $key ? 'selected' : '' ?>><?= View::e($label) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+        <label>
+            Род
+            <select name="gender">
+                <option value="">—</option>
+                <?php foreach (Grammar::GENDERS as $key => $label): ?>
+                    <option value="<?= View::e($key) ?>" <?= $v['gender'] === $key ? 'selected' : '' ?>><?= View::e($label) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+    </details>
+
+    <details <?= $v['translation_de'] !== null || $v['note'] !== null || isset($errors['translation_de']) || isset($errors['note']) ? 'open' : '' ?>>
+        <summary>Ещё</summary>
+        <label>
+            Перевод на немецкий
+            <input type="text" name="translation_de" lang="de" maxlength="500" value="<?= View::e($v['translation_de']) ?>" autocomplete="off">
+            <?= $error('translation_de') ?>
+        </label>
+        <label>
+            Заметка
+            <textarea name="note" rows="3" maxlength="4000"><?= View::e($v['note']) ?></textarea>
+            <?= $error('note') ?>
+        </label>
+    </details>
+
+    <div class="actions">
+        <button type="submit">Сохранить</button>
+        <?php if ($id === null): ?>
+            <button type="submit" name="next" value="new" class="button-secondary">Сохранить и добавить ещё</button>
+        <?php endif; ?>
+        <a href="<?= $id === null ? '/' : '/entries/' . (int) $id ?>">Отмена</a>
+    </div>
+</form>
