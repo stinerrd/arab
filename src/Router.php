@@ -6,6 +6,7 @@ namespace Arab;
 
 use Arab\Http\CategoryController;
 use Arab\Http\EntryController;
+use Arab\Http\RecordingController;
 use Arab\Http\SuggestController;
 use Arab\Http\VariantController;
 use Throwable;
@@ -38,6 +39,10 @@ final class Router
             ['POST', '#^/categories$#', CategoryController::class, 'create'],
             ['POST', '#^/categories/(\d+)$#', CategoryController::class, 'update'],
             ['POST', '#^/categories/(\d+)/delete$#', CategoryController::class, 'delete'],
+
+            ['POST', '#^/entries/(\d+)/recordings$#', RecordingController::class, 'create'],
+            ['POST', '#^/recordings/(\d+)/delete$#', RecordingController::class, 'delete'],
+            ['GET', '#^/audio/recordings/(\d+)$#', RecordingController::class, 'play'],
 
             ['POST', '#^/api/suggest$#', SuggestController::class, 'suggest'],
         ];

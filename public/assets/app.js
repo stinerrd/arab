@@ -88,12 +88,26 @@ const Speech = (() => {
     return { speak };
 })();
 
+let playing = null;
+
+function playAudio(url, fallback) {
+    if (playing) {
+        playing.pause();
+    }
+    playing = new Audio(url);
+    playing.play().catch(fallback);
+}
+
 document.addEventListener('click', (event) => {
     const button = event.target.closest('.speak');
     if (!button) {
         return;
     }
     event.preventDefault();
+    if (button.dataset.audio) {
+        playAudio(button.dataset.audio, () => Speech.speak(button.dataset.speak || '', button.dataset.lang));
+        return;
+    }
     let text = button.dataset.speak || '';
     if (button.dataset.speakFrom) {
         const source = document.querySelector(button.dataset.speakFrom);
@@ -435,6 +449,105 @@ document.querySelectorAll('[data-suggest-url]').forEach((box) => {
             say(['Нет связи с сервером.'], true);
         } finally {
             button.disabled = false;
+        }
+    });
+});
+
+/*
+ * Запись с микрофона в форме «Добавить запись». Без MediaRecorder (старый
+ * браузер, нет разрешения) форма остаётся обычной загрузкой файла. Записанное
+ * уходит тем же POST, что и файл; сервер приводит webm/m4a к mp3.
+ */
+document.querySelectorAll('form[data-recorder]').forEach((form) => {
+    if (!navigator.mediaDevices || !window.MediaRecorder) {
+        return;
+    }
+
+    const box = document.createElement('div');
+    box.className = 'recorder';
+    const recordButton = document.createElement('button');
+    recordButton.type = 'button';
+    recordButton.className = 'button-secondary';
+    recordButton.textContent = '● Записать с микрофона';
+    const preview = document.createElement('audio');
+    preview.controls = true;
+    preview.hidden = true;
+    const saveButton = document.createElement('button');
+    saveButton.type = 'button';
+    saveButton.textContent = 'Сохранить запись';
+    saveButton.hidden = true;
+    const status = document.createElement('span');
+    status.className = 'hint';
+    box.append(recordButton, preview, saveButton, status);
+    form.querySelector('.recording-file').before(box);
+
+    const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus']
+        .find((type) => MediaRecorder.isTypeSupported(type)) || '';
+    let recorder = null;
+    let blob = null;
+    let stream = null;
+
+    recordButton.addEventListener('click', async () => {
+        if (recorder && recorder.state === 'recording') {
+            recorder.stop();
+            return;
+        }
+        try {
+            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } catch (e) {
+            status.textContent = 'Нет доступа к микрофону.';
+            return;
+        }
+        const chunks = [];
+        recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+        recorder.addEventListener('dataavailable', (e) => chunks.push(e.data));
+        recorder.addEventListener('stop', () => {
+            stream.getTracks().forEach((t) => t.stop());
+            blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+            if (preview.src) {
+                URL.revokeObjectURL(preview.src);
+            }
+            preview.src = URL.createObjectURL(blob);
+            preview.hidden = false;
+            saveButton.hidden = false;
+            recordButton.textContent = '● Записать заново';
+            recordButton.classList.remove('recording');
+            status.textContent = 'Послушай и сохрани.';
+        });
+        recorder.start();
+        recordButton.textContent = '■ Остановить';
+        recordButton.classList.add('recording');
+        status.textContent = 'Идёт запись…';
+    });
+
+    saveButton.addEventListener('click', async () => {
+        if (!blob) {
+            return;
+        }
+        const data = new FormData(form);
+        data.delete('audio');
+        const ext = blob.type.includes('mp4') ? 'm4a' : (blob.type.includes('ogg') ? 'ogg' : 'webm');
+        data.append('audio', blob, 'recording.' + ext);
+        saveButton.disabled = true;
+        status.textContent = 'Сохраняю…';
+        try {
+            const response = await fetch(form.action, {
+                method: 'POST',
+                body: data,
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+            });
+            const json = await response.json().catch(() => ({}));
+            if (response.ok && json.ok) {
+                window.location.href = json.redirect;
+                window.location.reload();
+                return;
+            }
+            status.textContent = json.error || 'Не сохранилось (' + response.status + ').';
+        } catch (e) {
+            status.textContent = 'Нет связи с сервером.';
+        } finally {
+            saveButton.disabled = false;
         }
     });
 });

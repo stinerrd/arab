@@ -33,7 +33,7 @@ if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
         . "img-src 'self' data:; "
         . "font-src 'self'; "
         . "connect-src 'self'; "
-        . "media-src 'self'; "
+        . "media-src 'self' blob:; "
         . "object-src 'none'; "
         . "base-uri 'self'; "
         . "form-action 'self'; "
@@ -41,7 +41,7 @@ if (PHP_SAPI !== 'cli' && PHP_SAPI !== 'phpdbg') {
     );
     header(
         'Permissions-Policy: '
-        . 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), '
+        . 'camera=(), microphone=(self), geolocation=(), payment=(), usb=(), '
         . 'midi=(), magnetometer=(), gyroscope=(), accelerometer=(), display-capture=()'
     );
     // Страницы личные: общему кешу хранить их нельзя.

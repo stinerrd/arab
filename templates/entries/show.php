@@ -2,6 +2,8 @@
 /**
  * @var array<string, mixed> $entry
  * @var list<array<string, mixed>> $dialects
+ * @var array<string, list<array<string, mixed>>> $recordings 'arabic' | 'plural' | 'variant:<id>' => записи
+ * @var list<string> $sources
  */
 use Arab\ArabicText;
 use Arab\Dictionary\Grammar;
@@ -12,6 +14,8 @@ foreach ($entry['variants'] as $variant) {
     $variantsByDialect[$variant['dialect_name']][] = $variant;
 }
 
+$firstRecording = static fn(string $key): ?int => isset($recordings[$key][0]) ? (int) $recordings[$key][0]['id'] : null;
+
 $grammar = array_filter([
     $entry['part_of_speech'] !== null ? Grammar::PARTS_OF_SPEECH[$entry['part_of_speech']] ?? null : null,
     $entry['gender'] !== null ? Grammar::GENDERS[$entry['gender']] ?? null : null,
@@ -21,7 +25,7 @@ $grammar = array_filter([
 <article class="entry">
     <div class="entry-head">
         <p class="ar ar-big" lang="ar" dir="rtl"><?= View::e($entry['arabic']) ?></p>
-        <?php View::partial('partials/speak', ['text' => $entry['arabic'], 'lang' => null]); ?>
+        <?php View::partial('partials/speak', ['text' => $entry['arabic'], 'lang' => null, 'recording' => $firstRecording('arabic')]); ?>
     </div>
 
     <?php if (!ArabicText::hasHarakat($entry['arabic'])): ?>
@@ -53,7 +57,7 @@ $grammar = array_filter([
                 <dt>Мн. число</dt>
                 <dd>
                     <span class="ar-inline" lang="ar" dir="rtl"><?= View::e($entry['plural']) ?></span>
-                    <?php View::partial('partials/speak', ['text' => $entry['plural'], 'lang' => null]); ?>
+                    <?php View::partial('partials/speak', ['text' => $entry['plural'], 'lang' => null, 'recording' => $firstRecording('plural')]); ?>
                 </dd>
             <?php endif; ?>
         </dl>
@@ -74,6 +78,8 @@ $grammar = array_filter([
     </div>
 </article>
 
+<?php View::partial('entries/recordings', ['entry' => $entry, 'recordings' => $recordings, 'sources' => $sources]); ?>
+
 <section class="variants" id="variants">
     <h2>Диалекты</h2>
 
@@ -87,7 +93,7 @@ $grammar = array_filter([
             <?php foreach ($variants as $variant): ?>
                 <li>
                     <span class="ar-inline" lang="ar" dir="rtl"><?= View::e($variant['arabic']) ?></span>
-                    <?php View::partial('partials/speak', ['text' => $variant['arabic'], 'lang' => $variant['tts_lang']]); ?>
+                    <?php View::partial('partials/speak', ['text' => $variant['arabic'], 'lang' => $variant['tts_lang'], 'recording' => $firstRecording('variant:' . (int) $variant['id'])]); ?>
                     <?php if ($variant['transliteration'] !== null): ?>
                         <span class="translit"><?= View::e($variant['transliteration']) ?></span>
                     <?php endif; ?>

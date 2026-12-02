@@ -21,6 +21,21 @@ final class Config
         return self::require('ARAB_DB_PATH');
     }
 
+    /** Звук лежит рядом с базой: audio/native — записи, audio/tts — кэш синтеза. */
+    public static function audioDir(): string
+    {
+        return dirname(self::dbPath()) . '/audio';
+    }
+
+    /**
+     * Отдавать звук через nginx (X-Accel-Redirect) — в Docker. Без nginx
+     * (`php -S`) файл читает сам PHP.
+     */
+    public static function xAccel(): bool
+    {
+        return self::env('ARAB_X_ACCEL', '0') === '1';
+    }
+
     public static function baseUrl(): string
     {
         return rtrim(self::env('ARAB_BASE_URL', 'https://arab.drepp.de'), '/');

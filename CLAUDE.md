@@ -273,6 +273,31 @@ find . -name '*.php' -not -path './vendor/*' -exec php -l {} \; | grep -v 'No sy
   без них; `gemini-4-hydrogen` ≈ 15 с, подробнее всех; `gemini-3.8-flash` ≈
   70 с (перегружена). Бесплатный уровень в тот день отвечал 503 на всё.
 
+## Звук: записи носителей
+
+- Таблица `recording` (миграция `004`): запись относится к слову (`arabic`),
+  мн. числу (`plural`) или варианту диалекта (`variant` + `variant_id`).
+  Файлы — `audio/native/<2 hex>/<32 hex>.mp3` рядом с базой
+  (`Config::audioDir()`), путь в базе относительный. **Невосстановимы —
+  входят в бэкап сервера** (`../drepp.de/backup/services-backup.sh`, секция
+  arab).
+- Загрузка файлом или записью с микрофона (`app.js`, MediaRecorder; в
+  `Permissions-Policy` `microphone=(self)`, в CSP `media-src blob:` для
+  предпросмотра) — один и тот же `POST /entries/{id}/recordings`.
+- Всё приводится к mp3 моно (`Arab\Audio\Ffmpeg`: обрезка тишины по краям,
+  loudnorm). ffmpeg вызывается массивом аргументов через `proc_open`, без
+  оболочки. **Длина проверяется по готовому mp3**: webm из MediaRecorder в
+  Chrome приходит без длительности в заголовке.
+- Отдача: `GET /audio/recordings/{id}` проверяет владельца, файл отдаёт
+  nginx через `X-Accel-Redirect` → `internal` location `/_audio/` (каталог
+  audio смонтирован в nginx `:ro`). Так работает Range — без него Safari звук
+  не играет. Без nginx (`php -S`, `ARAB_X_ACCEL` ≠ 1) файл читает PHP.
+- Каталоги `audio/native` и `audio/tts` создаёт `deploy.sh` **до** запуска
+  контейнеров: иначе Docker создаст точку монтирования от root.
+- Кнопка 🔊: запись носителя (`data-audio`) → синтез → голос браузера.
+- Каскадное удаление слова или варианта оставляет файлы: их убирает
+  `Recordings::collectGarbage` (файлы без ссылок старше часа).
+
 ## Озвучка
 
 - Браузерный `speechSynthesis` (Web Speech API), голос с `lang`, начинающимся

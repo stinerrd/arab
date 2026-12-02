@@ -636,3 +636,44 @@ p.translit {
 .suggested {
     background: var(--warn-bg) !important;
 }
+
+/* Записи носителей */
+
+.recording-list {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.recording-list li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0;
+}
+
+.recording-list audio {
+    height: 2.2rem;
+    max-width: 100%;
+}
+
+.recording-list form {
+    margin: 0 0 0 auto;
+}
+
+.recorder {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.recorder .recording {
+    border-color: var(--error-fg);
+    color: var(--error-fg);
+}
+
+.speak-native {
+    border-color: var(--accent);
+}

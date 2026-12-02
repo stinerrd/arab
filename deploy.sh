@@ -100,6 +100,9 @@ if [ ! -d "$ARAB_DATA_DIR" ]; then
 else
   echo "  есть"
 fi
+# Каталоги звука — до запуска контейнеров: иначе Docker создаст точку
+# монтирования nginx от root, и php (под uid владельца) не сможет в неё писать.
+mkdir -p "$ARAB_DATA_DIR/audio/native" "$ARAB_DATA_DIR/audio/tts"
 
 echo "Step 6: контейнеры..."
 "${DC[@]}" up -d --build

@@ -27,6 +27,7 @@ services:
       ARAB_GEMINI_API_KEY: ${ARAB_GEMINI_API_KEY:-}
       ARAB_GEMINI_MODELS: ${ARAB_GEMINI_MODELS:-}
       ARAB_SUGGEST_DAILY_LIMIT: ${ARAB_SUGGEST_DAILY_LIMIT:-200}
+      ARAB_X_ACCEL: "1"
     volumes:
       - .:/app
       - ./var/data:/data
@@ -41,6 +42,8 @@ services:
     volumes:
       - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./public:/app/public:ro
+      # Только на чтение: пишет звук php, nginx отдаёт по X-Accel-Redirect.
+      - ./var/data/audio:/audio:ro
     depends_on: [php]
     networks: [arab]
 

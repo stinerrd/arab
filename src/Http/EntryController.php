@@ -29,6 +29,7 @@ final class EntryController extends Controller
         View::page('entries/index', 'Словарь', [
             'filter' => $filter,
             'entries' => $result['items'],
+            'recordingIds' => $this->recordings()->firstForEntries(array_map(static fn(array $e): int => (int) $e['id'], $result['items'])),
             'total' => $result['total'],
             'categories' => $categories,
             'activeCategory' => $activeCategory,
@@ -60,9 +61,17 @@ final class EntryController extends Controller
     {
         $entry = $this->entries()->find($this->owner, $id) ?? View::error(404, 'Такого слова нет.');
 
+        $recordings = [];
+        foreach ($this->recordings()->forEntry($this->owner, $id) as $recording) {
+            $key = $recording['target'] === 'variant' ? 'variant:' . $recording['variant_id'] : $recording['target'];
+            $recordings[$key][] = $recording;
+        }
+
         View::page('entries/show', (string) $entry['translation_ru'], [
             'entry' => $entry,
             'dialects' => $this->variants()->dialects(),
+            'recordings' => $recordings,
+            'sources' => $this->recordings()->sources($this->owner),
         ]);
     }
 
