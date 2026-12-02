@@ -26,6 +26,9 @@ composer install --ignore-platform-req=ext-pdo_sqlite  # один раз
 docker run --rm -u 1000:1000 -v "$PWD":/app -w /app arab-php:dev php vendor/bin/phpunit
 docker run --rm -u 1000:1000 -v "$PWD":/app -w /app arab-php:dev php vendor/bin/phpunit --filter AuthTest
 
+# С автозаполнением: ключ Gemini из pass в контейнер (в файлы не пишется)
+ARAB_GEMINI_API_KEY="$(pass show dimi/gemini-api-key | head -n1)" docker compose up -d php
+
 # Без Docker (нужен php8.3-sqlite3)
 ARAB_DB_PATH=/tmp/arab-dev/arab.sqlite ARAB_DEV_USER=dimi php -S 127.0.0.1:8490 router-dev.php
 
@@ -242,6 +245,30 @@ find . -name '*.php' -not -path './vendor/*' -exec php -l {} \; | grep -v 'No sy
 - Удаление записи каскадно удаляет её карточки и историю, подтверждается.
 - Алгоритм повторения (`Arab\Scheduler`) — чистый PHP без базы и без системных
   часов: время передаётся параметром. Иначе его не протестировать.
+
+## Автозаполнение («✨ Заполнить»)
+
+- `POST /api/suggest` → `Arab\Suggest\Suggester` → `Arab\Suggest\Gemini`
+  (REST `generateContent`, ответ по JSON-схеме `Suggester::schema`). Модель
+  спрятана за интерфейсом `Arab\Suggest\Model` — провайдера можно сменить,
+  тесты идут с подставной моделью.
+- Вход: арабское слово, а если его нет — русский перевод. Модели доверяем как
+  черновику: `Suggester::clean` проверяет каждое поле (перечисления, корень,
+  арабские буквы, длины), категории сопоставляет с существующими по ключу,
+  новых — не больше двух.
+- **Введённое арабское модель может только огласовать.** Если
+  `ArabicText::plain` ответа не совпадает с введённым — остаётся ввод
+  человека и предупреждение. Уже огласованный ввод не трогается.
+- Форма заполняет только пустые поля и подсвечивает их; сохраняет всегда
+  человек. Варианты диалектов из ответа — галочками, уходят как
+  `suggested_variants[]` (JSON) и сохраняются через `Variants::add`.
+- Ключ — `ARAB_GEMINI_API_KEY`, только на сервере; нет ключа — нет кнопки.
+  `ARAB_GEMINI_MODELS` — модели через запятую: при 429/5xx берётся
+  следующая, у последней одна повторная попытка. Лимит в день —
+  `ARAB_SUGGEST_DAILY_LIMIT` (`Arab\Suggest\Quota`, хранится в `setting`).
+- Бесплатный уровень Gemini при нагрузке отвечает 503 на все модели сразу
+  (2026-12-02 — так полчаса подряд). Платный уровень обслуживается в первую
+  очередь.
 
 ## Озвучка
 

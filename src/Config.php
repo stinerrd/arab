@@ -56,6 +56,32 @@ final class Config
         return $url === '' ? null : $url;
     }
 
+    /** Ключ Gemini API. Нет ключа — кнопки «Заполнить» нет. */
+    public static function geminiApiKey(): ?string
+    {
+        $key = self::env('ARAB_GEMINI_API_KEY', '');
+
+        return $key === '' ? null : $key;
+    }
+
+    /**
+     * Модели по порядку предпочтения: при перегрузке (503) пробуется
+     * следующая.
+     *
+     * @return list<string>
+     */
+    public static function geminiModels(): array
+    {
+        $models = self::parseList(self::env('ARAB_GEMINI_MODELS', ''));
+
+        return $models !== [] ? $models : ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+    }
+
+    public static function suggestDailyLimit(): int
+    {
+        return max(1, (int) self::env('ARAB_SUGGEST_DAILY_LIMIT', '200'));
+    }
+
     /** @return list<string> */
     public static function parseList(string $raw): array
     {

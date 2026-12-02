@@ -4,6 +4,7 @@
  * @var int|null $id
  * @var list<array<string, mixed>> $duplicates
  * @var list<array<string, mixed>> $categories
+ * @var bool $suggestEnabled
  */
 use Arab\ArabicText;
 use Arab\Dictionary\Categories;
@@ -71,6 +72,20 @@ $error = static function (string $field) use ($errors): string {
         <input type="text" name="translation_ru" required maxlength="500" value="<?= View::e($v['translation_ru']) ?>" autocomplete="off">
         <?= $error('translation_ru') ?>
     </label>
+
+    <?php if ($suggestEnabled): ?>
+        <div class="suggest" data-suggest-url="/api/suggest">
+            <div class="suggest-row">
+                <button type="button" class="button-secondary" data-suggest>✨ Заполнить</button>
+                <span class="hint">По арабскому слову, а если его нет — по переводу. Заполняются только пустые поля, огласовки добавляются.</span>
+            </div>
+            <div class="suggest-status" role="status" hidden></div>
+            <fieldset class="suggest-variants" hidden>
+                <legend>Диалекты из подсказки — сохранятся вместе со словом</legend>
+                <div class="suggest-variant-list"></div>
+            </fieldset>
+        </div>
+    <?php endif; ?>
 
     <label>
         Транслитерация

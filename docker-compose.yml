@@ -23,6 +23,10 @@ services:
       ARAB_BASE_URL: "http://localhost:8490"
       ARAB_TRUSTED_PROXIES: ""
       ARAB_DEV_USER: ${ARAB_DEV_USER:-}
+      # Автозаполнение карточки через Gemini; без ключа кнопки «Заполнить» нет.
+      ARAB_GEMINI_API_KEY: ${ARAB_GEMINI_API_KEY:-}
+      ARAB_GEMINI_MODELS: ${ARAB_GEMINI_MODELS:-}
+      ARAB_SUGGEST_DAILY_LIMIT: ${ARAB_SUGGEST_DAILY_LIMIT:-200}
     volumes:
       - .:/app
       - ./var/data:/data

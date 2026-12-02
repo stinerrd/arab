@@ -6,6 +6,7 @@ namespace Arab;
 
 use Arab\Http\CategoryController;
 use Arab\Http\EntryController;
+use Arab\Http\SuggestController;
 use Arab\Http\VariantController;
 use Throwable;
 
@@ -37,6 +38,8 @@ final class Router
             ['POST', '#^/categories$#', CategoryController::class, 'create'],
             ['POST', '#^/categories/(\d+)$#', CategoryController::class, 'update'],
             ['POST', '#^/categories/(\d+)/delete$#', CategoryController::class, 'delete'],
+
+            ['POST', '#^/api/suggest$#', SuggestController::class, 'suggest'],
         ];
     }
 
@@ -50,6 +53,10 @@ final class Router
             $this->route($method === 'HEAD' ? 'GET' : $method, $path);
         } catch (Throwable $e) {
             error_log('arab: ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+
+            if (str_starts_with($path, '/api/')) {
+                View::json(['error' => 'Что-то сломалось. Подробности — в журнале.'], 500);
+            }
 
             View::error(500, 'Что-то сломалось. Подробности — в журнале.');
         }
@@ -66,6 +73,10 @@ final class Router
         $user = Auth::requireUser();
 
         if ($method === 'POST' && !Auth::checkCsrf((string) ($_POST['_csrf'] ?? ''))) {
+            if (str_starts_with($path, '/api/')) {
+                View::json(['error' => 'Сессия устарела. Обнови страницу.'], 400);
+            }
+
             View::error(400, 'Форма устарела. Обнови страницу и отправь ещё раз.');
         }
 

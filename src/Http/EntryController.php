@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Http;
 
+use Arab\Config;
 use Arab\Dictionary\EntryFilter;
 use Arab\Dictionary\EntryForm;
 use Arab\Session;
@@ -118,6 +119,8 @@ final class EntryController extends Controller
             return;
         }
 
+        $this->addSuggestedVariants($id);
+
         $entry = $this->entries()->find($this->owner, $id);
         Session::flash('Сохранено: ' . $form->values['arabic'] . ' — ' . $form->values['translation_ru']);
 
@@ -132,6 +135,38 @@ final class EntryController extends Controller
         View::redirect('/entries/' . $id);
     }
 
+    /**
+     * Варианты диалектов, отмеченные в подсказке автозаполнения. Приходят
+     * JSON-строками в suggested_variants[] и проходят ту же проверку, что
+     * и введённые руками; негодный вариант пропускается с сообщением.
+     */
+    private function addSuggestedVariants(int $entryId): void
+    {
+        $raw = $_POST['suggested_variants'] ?? [];
+
+        if (!is_array($raw)) {
+            return;
+        }
+
+        foreach (array_slice($raw, 0, 10) as $json) {
+            $variant = is_string($json) ? json_decode($json, true) : null;
+
+            if (!is_array($variant)) {
+                continue;
+            }
+
+            try {
+                $this->variants()->add($this->owner, $entryId, [
+                    'dialect_id' => (string) ($variant['dialect_id'] ?? ''),
+                    'arabic' => (string) ($variant['arabic'] ?? ''),
+                    'transliteration' => is_string($variant['transliteration'] ?? null) ? $variant['transliteration'] : null,
+                ], time());
+            } catch (DomainException $e) {
+                Session::flash('Вариант не добавлен: ' . $e->getMessage(), 'error');
+            }
+        }
+    }
+
     /** @param list<array<string, mixed>> $duplicates */
     private function renderForm(EntryForm $form, ?int $id, array $duplicates, int $status = 200): void
     {
@@ -142,6 +177,7 @@ final class EntryController extends Controller
             'id' => $id,
             'duplicates' => $duplicates,
             'categories' => $this->categories()->all($this->owner),
+            'suggestEnabled' => Config::geminiApiKey() !== null,
         ]);
     }
 }

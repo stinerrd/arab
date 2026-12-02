@@ -21,6 +21,10 @@ services:
       # Адрес Traefik в сети traefik. Пусто — вход закрыт целиком (см. Auth).
       ARAB_TRUSTED_PROXIES: ${ARAB_TRUSTED_PROXIES:?set ARAB_TRUSTED_PROXIES to the Traefik container IP}
       ARAB_SSO_LOGIN_URL: ${ARAB_SSO_LOGIN_URL:-https://login.drepp.de/}
+      # Автозаполнение карточки через Gemini; без ключа кнопки «Заполнить» нет.
+      ARAB_GEMINI_API_KEY: ${ARAB_GEMINI_API_KEY:-}
+      ARAB_GEMINI_MODELS: ${ARAB_GEMINI_MODELS:-}
+      ARAB_SUGGEST_DAILY_LIMIT: ${ARAB_SUGGEST_DAILY_LIMIT:-200}
     volumes:
       - .:/app:ro
       - ${ARAB_DATA_DIR:?set ARAB_DATA_DIR in .env}:/data

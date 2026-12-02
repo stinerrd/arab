@@ -596,3 +596,43 @@ fieldset.kind {
 p.translit {
     margin: 0;
 }
+
+/* Автозаполнение */
+
+.suggest {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.suggest-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.suggest-status {
+    padding: 0.5rem 0.8rem;
+    border-radius: var(--radius);
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+    font-size: 0.9rem;
+}
+
+.suggest-status p {
+    margin: 0.15rem 0;
+}
+
+.suggest-status.suggest-error {
+    background: var(--error-bg);
+    color: var(--error-fg);
+}
+
+.suggest-variant-list {
+    display: grid;
+    gap: 0.25rem;
+}
+
+.suggested {
+    background: var(--warn-bg) !important;
+}

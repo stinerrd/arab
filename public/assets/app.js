@@ -251,6 +251,18 @@ document.querySelectorAll('[data-category-picker]').forEach((picker) => {
     });
     options.forEach((option) => option.querySelector('input').addEventListener('change', render));
 
+    picker.addEventListener('categories:suggest', (event) => {
+        const { ids = [], names = [] } = event.detail || {};
+        ids.forEach((id) => {
+            const box = picker.querySelector('input[name="categories[]"][value="' + id + '"]');
+            if (box) {
+                box.checked = true;
+            }
+        });
+        names.forEach(addNew);
+        render();
+    });
+
     form.addEventListener('submit', () => {
         form.querySelectorAll('input[data-new-category]').forEach((el) => el.remove());
         pending.forEach((name) => {
@@ -264,4 +276,165 @@ document.querySelectorAll('[data-category-picker]').forEach((picker) => {
     });
 
     render();
+});
+
+/*
+ * Кнопка «Заполнить»: сервер спрашивает Gemini и возвращает проверенную
+ * карточку. Заполняются только пустые поля; арабское слово заменяется лишь
+ * огласованным вариантом тех же букв (это проверяет сервер). Заполненное
+ * подсвечивается до первой правки.
+ */
+document.querySelectorAll('[data-suggest-url]').forEach((box) => {
+    const form = box.closest('form');
+    const button = box.querySelector('[data-suggest]');
+    const status = box.querySelector('.suggest-status');
+    const variantsBox = box.querySelector('.suggest-variants');
+    const variantList = box.querySelector('.suggest-variant-list');
+    const field = (name) => form.elements.namedItem(name);
+
+    function say(lines, isError) {
+        status.replaceChildren();
+        lines.filter(Boolean).forEach((line) => {
+            const p = document.createElement('p');
+            p.textContent = line;
+            status.append(p);
+        });
+        status.classList.toggle('suggest-error', Boolean(isError));
+        status.hidden = status.childElementCount === 0;
+    }
+
+    function mark(el) {
+        el.classList.add('suggested');
+        el.addEventListener('input', () => el.classList.remove('suggested'), { once: true });
+        el.addEventListener('change', () => el.classList.remove('suggested'), { once: true });
+    }
+
+    function fillIfEmpty(name, value) {
+        const el = field(name);
+        if (!el || value === null || value === undefined || value === '' || el.value.trim() !== '') {
+            return false;
+        }
+        el.value = value;
+        mark(el);
+        return true;
+    }
+
+    function openDetailsOf(name) {
+        const el = field(name);
+        const details = el && el.closest('details');
+        if (details) {
+            details.open = true;
+        }
+    }
+
+    function showVariants(variants) {
+        variantList.replaceChildren();
+        variants.forEach((v) => {
+            const label = document.createElement('label');
+            label.className = 'check';
+            const input = document.createElement('input');
+            input.type = 'checkbox';
+            input.name = 'suggested_variants[]';
+            input.checked = true;
+            input.value = JSON.stringify({ dialect_id: v.dialect_id, arabic: v.arabic, transliteration: v.transliteration });
+            const text = document.createElement('span');
+            text.append(v.dialect_name + ': ');
+            const ar = document.createElement('span');
+            ar.className = 'ar-inline';
+            ar.lang = 'ar';
+            ar.dir = 'rtl';
+            ar.textContent = v.arabic;
+            text.append(ar);
+            if (v.transliteration) {
+                text.append(' (' + v.transliteration + ')');
+            }
+            label.append(input, text);
+            variantList.append(label);
+        });
+        variantsBox.hidden = variants.length === 0;
+    }
+
+    function apply(s) {
+        const arabic = field('arabic');
+        if (s.arabic && arabic.value.trim() !== s.arabic) {
+            arabic.value = s.arabic;
+            mark(arabic);
+        }
+
+        if (s.kind) {
+            const radio = form.querySelector('input[name="kind"][value="' + s.kind + '"]');
+            if (radio && !radio.checked) {
+                radio.checked = true;
+            }
+        }
+
+        fillIfEmpty('translation_ru', s.translation_ru);
+        fillIfEmpty('transliteration', s.transliteration);
+
+        let grammar = false;
+        grammar = fillIfEmpty('root', s.root) || grammar;
+        grammar = fillIfEmpty('plural', s.plural) || grammar;
+        grammar = fillIfEmpty('part_of_speech', s.part_of_speech) || grammar;
+        grammar = fillIfEmpty('gender', s.gender) || grammar;
+        if (grammar) {
+            openDetailsOf('root');
+        }
+
+        let more = fillIfEmpty('translation_de', s.translation_de);
+        more = fillIfEmpty('note', s.note) || more;
+        if (more) {
+            openDetailsOf('translation_de');
+        }
+
+        const picker = form.querySelector('[data-category-picker]');
+        if (picker) {
+            picker.dispatchEvent(new CustomEvent('categories:suggest', {
+                detail: { ids: s.categories || [], names: s.new_categories || [] },
+            }));
+        }
+
+        showVariants(s.variants || []);
+
+        say([
+            'Заполнено — проверь подсвеченные поля перед сохранением.',
+            s.other_meanings ? 'Другие значения: ' + s.other_meanings : '',
+            ...(s.warnings || []),
+        ], false);
+    }
+
+    button.addEventListener('click', async () => {
+        const data = new FormData();
+        data.append('_csrf', field('_csrf').value);
+        data.append('arabic', field('arabic').value);
+        data.append('translation_ru', field('translation_ru').value);
+        const kind = form.querySelector('input[name="kind"]:checked');
+        data.append('kind', kind ? kind.value : 'word');
+
+        if (field('arabic').value.trim() === '' && field('translation_ru').value.trim() === '') {
+            say(['Введи слово по-арабски или перевод на русский.'], true);
+            return;
+        }
+
+        button.disabled = true;
+        say(['Спрашиваю Gemini… это может занять до полуминуты.'], false);
+
+        try {
+            const response = await fetch(box.dataset.suggestUrl, {
+                method: 'POST',
+                body: data,
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+            });
+            const json = await response.json().catch(() => ({}));
+            if (!response.ok || !json.suggestion) {
+                say([json.error || 'Не получилось (' + response.status + ').'], true);
+                return;
+            }
+            apply(json.suggestion);
+        } catch (e) {
+            say(['Нет связи с сервером.'], true);
+        } finally {
+            button.disabled = false;
+        }
+    });
 });
