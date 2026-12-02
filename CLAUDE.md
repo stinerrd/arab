@@ -32,10 +32,21 @@ ARAB_DB_PATH=/tmp/arab-dev/arab.sqlite ARAB_DEV_USER=dimi php -S 127.0.0.1:8490 
 # Синтаксис
 find . -name '*.php' -not -path './vendor/*' -exec php -l {} \; | grep -v 'No syntax'
 
-# Деплой на сервере
+# Деплой на сервере руками (обычно не нужен — см. ниже)
 ./deploy.sh --dry-run
 ./deploy.sh
 ```
+
+## Деплой
+
+**Push в `main` = выкатка в прод** (GitHub Actions: lint → тесты → `ssh` →
+`deploy.sh`), если у репозитория `DEPLOY_ENABLED=true`. Поэтому перед push:
+`php -l`, PHPUnit, а для страниц — проверка на локальном стеке. Ключ деплоя на
+сервере с forced command — он умеет только `deploy.sh`. Изменение самого
+`deploy.sh` сработает лишь со следующего деплоя (тело в `main()`, `git pull`
+подменяет файл на ходу). Первый запуск, откат — `docs/deploy.md`.
+
+Миграцию, уже выкаченную на прод, не править — только новая.
 
 ## Устройство
 

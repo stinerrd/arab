@@ -1,0 +1,70 @@
+name: CI / Deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  SSH_HOST: drepp.de
+  SSH_USER: stiner
+  SSH_PORT: "22"
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - name: php -l
+        run: |
+          fail=0
+          while IFS= read -r f; do
+            php -l "$f" > /dev/null || { php -l "$f"; fail=1; }
+          done < <(find . -name '*.php' -not -path './.git/*' -not -path './vendor/*')
+          exit $fail
+      - name: bash -n
+        run: |
+          fail=0
+          for f in $(find . -name '*.sh' -not -path './.git/*'); do
+            bash -n "$f" || fail=1
+          done
+          exit $fail
+
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_sqlite
+          coverage: none
+      - run: composer install --no-interaction --no-progress --prefer-dist
+      - run: vendor/bin/phpunit
+
+  # Нужны переменная репозитория DEPLOY_ENABLED=true и секрет ARAB_DEPLOY
+  # (docs/deploy.md). У ключа на сервере forced command: что бы ни прислали,
+  # выполнится только deploy.sh.
+  deploy:
+    name: Deploy
+    needs: [lint, tests]
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: webfactory/ssh-agent@v0.10.0
+        with:
+          ssh-private-key: ${{ secrets.ARAB_DEPLOY }}
+      - run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts
+      - run: ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" deploy

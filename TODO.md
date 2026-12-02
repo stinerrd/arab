@@ -28,12 +28,12 @@ v1 = этапы 0–2.
 
 ## 3. Деплой на drepp.de
 
-- Каталог данных для базы на сервере вне рабочей копии, bind-монтирование.
-- Маршрут `arab.drepp.de`, правило доступа в Authelia (`../drepp.de/authelia`).
-- Бэкап базы через `VACUUM INTO` в общий бэкап сервера (`../drepp.de/backup`).
-- Проверка снаружи: без входа — редирект на `login.drepp.de`, с поддельным
-  `Remote-User` — тоже.
-- Строка о сервисе в `../drepp.de/docs/services.md`.
+- Сделано в репозиториях: CI с автодеплоем, правило Authelia, строка в
+  `../drepp.de/docs/services.md`.
+- На сервере — шаги из `docs/deploy.md` (Authelia, клон, `.env`, ключ,
+  секрет `ARAB_DEPLOY`, `DEPLOY_ENABLED=true`).
+- Бэкап базы: снимок `sqlite3 .backup` в `../drepp.de/backup/services-backup.sh`,
+  ежедневно, как у vaultwarden. До появления реальных слов.
 
 ## 4. На слух и обратное направление
 
