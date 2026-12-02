@@ -24,13 +24,19 @@ final class SchemaTest extends TestCase
         }
     }
 
-    public function testEntryNeedsAtLeastOneTranslation(): void
+    public function testRussianTranslationIsRequiredGermanIsOptional(): void
     {
-        $this->insertEntry(['translation_ru' => null, 'translation_de' => 'Buch']);
-        $this->insertEntry(['translation_ru' => 'книга', 'translation_de' => null]);
+        $this->insertEntry(['translation_de' => 'Messer']);
+        $this->insertEntry(['translation_de' => null]);
 
         $this->expectException(PDOException::class);
-        $this->insertEntry(['translation_ru' => null, 'translation_de' => null]);
+        $this->insertEntry(['translation_ru' => null, 'translation_de' => 'Messer']);
+    }
+
+    public function testEmptyRussianTranslationIsRejected(): void
+    {
+        $this->expectException(PDOException::class);
+        $this->insertEntry(['translation_ru' => '']);
     }
 
     public function testEntryKindIsRestricted(): void
@@ -51,6 +57,21 @@ final class SchemaTest extends TestCase
         $this->insertEntry(['created_at' => 'вчера']);
     }
 
+    public function testGrammarFieldsAreOptionalButRestricted(): void
+    {
+        $this->insertEntry(['root' => 'كتب', 'plural' => 'كُتُب', 'part_of_speech' => 'noun', 'gender' => 'm']);
+        $this->insertEntry(['root' => null, 'plural' => null, 'part_of_speech' => null, 'gender' => null]);
+
+        $this->expectException(PDOException::class);
+        $this->insertEntry(['gender' => 'n']);
+    }
+
+    public function testUnknownPartOfSpeechIsRejected(): void
+    {
+        $this->expectException(PDOException::class);
+        $this->insertEntry(['part_of_speech' => 'interjection']);
+    }
+
     public function testHomographsWithSamePlainFormAreAllowed(): void
     {
         $this->insertEntry(['arabic' => 'كَتَبَ', 'arabic_plain' => 'كتب', 'translation_ru' => 'писал']);
@@ -59,14 +80,72 @@ final class SchemaTest extends TestCase
         self::assertSame(2, (int) $this->pdo->query('SELECT COUNT(*) FROM entry')->fetchColumn());
     }
 
-    public function testTagNameIsUniquePerOwnerByKey(): void
+    public function testCategoryNeedsAtLeastOneName(): void
     {
-        $st = $this->pdo->prepare('INSERT INTO tag (owner, name, name_key) VALUES (?, ?, ?)');
-        $st->execute(['dimi', 'Еда', 'еда']);
-        $st->execute(['other', 'еда', 'еда']);
+        $this->insertCategory('оружие', null);
+        $this->insertCategory(null, 'سِلَاح');
 
         $this->expectException(PDOException::class);
-        $st->execute(['dimi', 'еда', 'еда']);
+        $this->insertCategory(null, null);
+    }
+
+    public function testCategoryKeysMustMatchNames(): void
+    {
+        $this->expectException(PDOException::class);
+        $this->pdo->exec("INSERT INTO category (owner, name_ru, name_ru_key, created_at) VALUES ('dimi', 'Оружие', NULL, 1000)");
+    }
+
+    public function testCategoryNamesAreUniquePerOwner(): void
+    {
+        $this->insertCategory('Оружие', null);
+        $this->insertCategory('оружие', null, 'other');
+
+        $this->expectException(PDOException::class);
+        $this->insertCategory('ОРУЖИЕ', null);
+    }
+
+    public function testArabicCategoryNameIsUniqueWithoutHarakat(): void
+    {
+        $this->insertCategory(null, 'سِلَاح');
+
+        $this->expectException(PDOException::class);
+        $this->insertCategory(null, 'سلاح');
+    }
+
+    public function testEntryCanBelongToSeveralCategories(): void
+    {
+        $knife = $this->insertEntry(['arabic' => 'سِكِّين', 'arabic_plain' => 'سكين', 'translation_ru' => 'нож']);
+        $weapons = $this->insertCategory('холодное оружие', null);
+        $cutlery = $this->insertCategory('столовые приборы', null);
+        $st = $this->pdo->prepare('INSERT INTO entry_category (entry_id, category_id) VALUES (?, ?)');
+        $st->execute([$knife, $weapons]);
+        $st->execute([$knife, $cutlery]);
+
+        self::assertSame(2, (int) $this->pdo->query("SELECT COUNT(*) FROM entry_category WHERE entry_id = {$knife}")->fetchColumn());
+    }
+
+    public function testDialectsAreSeeded(): void
+    {
+        $codes = $this->pdo->query('SELECT code FROM dialect ORDER BY sort_order')->fetchAll(PDO::FETCH_COLUMN);
+
+        self::assertSame(['egy', 'lev'], $codes);
+    }
+
+    public function testSeveralVariantsPerDialect(): void
+    {
+        $entry = $this->insertEntry();
+        $this->insertVariant($entry, 'egy', 'كِتَاب');
+        $this->insertVariant($entry, 'egy', 'كتاب');
+
+        self::assertSame(2, (int) $this->pdo->query('SELECT COUNT(*) FROM entry_variant')->fetchColumn());
+    }
+
+    public function testDialectWithVariantsCannotBeDeleted(): void
+    {
+        $this->insertVariant($this->insertEntry(), 'lev', 'كتاب');
+
+        $this->expectException(PDOException::class);
+        $this->pdo->exec("DELETE FROM dialect WHERE code = 'lev'");
     }
 
     public function testOneCardPerDirection(): void
@@ -94,20 +173,21 @@ final class SchemaTest extends TestCase
         $this->insertReview($card, 5);
     }
 
-    public function testDeletingEntryRemovesCardsHistoryAndTagLinks(): void
+    public function testDeletingEntryRemovesItsDependentsButKeepsCategories(): void
     {
         $entry = $this->insertEntry();
         $card = $this->insertCard($entry, 'AR_TO_NATIVE');
         $this->insertReview($card, 3);
-        $this->pdo->exec("INSERT INTO tag (id, owner, name, name_key) VALUES (7, 'dimi', 'еда', 'еда')");
-        $this->pdo->exec("INSERT INTO entry_tag (entry_id, tag_id) VALUES ({$entry}, 7)");
+        $this->insertVariant($entry, 'egy', 'كتاب');
+        $category = $this->insertCategory('еда', null);
+        $this->pdo->exec("INSERT INTO entry_category (entry_id, category_id) VALUES ({$entry}, {$category})");
 
         $this->pdo->exec("DELETE FROM entry WHERE id = {$entry}");
 
-        foreach (['card', 'review_log', 'entry_tag'] as $table) {
+        foreach (['card', 'review_log', 'entry_category', 'entry_variant'] as $table) {
             self::assertSame(0, (int) $this->pdo->query("SELECT COUNT(*) FROM {$table}")->fetchColumn(), $table);
         }
-        self::assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM tag')->fetchColumn());
+        self::assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM category')->fetchColumn());
     }
 
     public function testForeignKeysAreOnAfterMigrations(): void
@@ -124,7 +204,6 @@ final class SchemaTest extends TestCase
             'arabic' => 'كِتَاب',
             'arabic_plain' => 'كتاب',
             'translation_ru' => 'книга',
-            'translation_de' => null,
             'search_text' => 'книга كتاب',
             'created_at' => 1000,
             'updated_at' => 1000,
@@ -134,6 +213,29 @@ final class SchemaTest extends TestCase
         $this->pdo->prepare("INSERT INTO entry ({$cols}) VALUES ({$marks})")->execute(array_values($row));
 
         return (int) $this->pdo->lastInsertId();
+    }
+
+    private function insertCategory(?string $ru, ?string $ar, string $owner = 'dimi'): int
+    {
+        $this->pdo->prepare(
+            'INSERT INTO category (owner, name_ru, name_ru_key, name_ar, name_ar_plain, created_at) VALUES (?, ?, ?, ?, ?, 1000)'
+        )->execute([
+            $owner,
+            $ru,
+            $ru === null ? null : mb_strtolower($ru),
+            $ar,
+            $ar === null ? null : preg_replace('/[\x{064B}-\x{0652}\x{0670}\x{0640}]/u', '', $ar),
+        ]);
+
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    private function insertVariant(int $entry, string $dialect, string $arabic): void
+    {
+        $this->pdo->prepare(
+            'INSERT INTO entry_variant (entry_id, dialect_id, arabic, arabic_plain, created_at, updated_at)
+             SELECT ?, id, ?, ?, 1000, 1000 FROM dialect WHERE code = ?'
+        )->execute([$entry, $arabic, $arabic, $dialect]);
     }
 
     private function insertCard(int $entry, string $direction): int
