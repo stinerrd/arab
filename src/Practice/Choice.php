@@ -17,32 +17,66 @@ use Random\Randomizer;
  * огласовок (омограф كَتَبَ / كُتُب неотличим на слух и почти на глаз) и
  * другой перевод (два слова «лук» — оба правильный ответ). Между собой они
  * тоже различны. Похожие отвлекают лучше: сначала того же типа (слово /
- * фраза) и той же части речи, потом того же типа, потом любые.
+ * фраза) и той же части речи, потом того же типа, потом любые. Ещё раньше
+ * — те, что пользователь уже выбирал вместо этого слова (answer.chosen_entry_id).
  */
-final class Choice
+final class Choice implements Exercise
 {
+    public const CODE = 'choice';
     public const OPTIONS = 5;
+
+    public static function code(): string
+    {
+        return self::CODE;
+    }
+
+    /** Загадать можно любую запись: и слово, и фразу. */
+    public static function accepts(array $entry, string $lang): bool
+    {
+        return true;
+    }
+
+    public static function question(array $order, array $pool, string $lang, Randomizer $random, array $confused = []): ?array
+    {
+        return self::build($pool, [], $random, $order, $confused);
+    }
+
+    public static function correct(array $question, array $target, array $pool, string $response, string $lang): bool
+    {
+        return (int) $response === (int) $question['target'];
+    }
 
     /**
      * @param list<array{id: int, kind: string, arabic_plain: string, translation_ru: string, part_of_speech: ?string}> $pool
      * @param list<int> $recent id последних загаданных, новые в конце
+     * @param list<int>|null $order кандидаты в загаданные по приоритету (Progress\Picker); null — Queue::order
+     * @param array<int, list<int>> $confused загаданный => что выбирали вместо него, частые первыми
      * @return array{target: int, options: list<int>}|null null — в словаре не набрать OPTIONS различных записей
      */
-    public static function build(array $pool, array $recent, Randomizer $random): ?array
+    public static function build(array $pool, array $recent, Randomizer $random, ?array $order = null, array $confused = []): ?array
     {
         if (count($pool) < self::OPTIONS) {
             return null;
         }
 
         $shuffled = Queue::order($pool, $recent, $random);
+        $byId = array_column($shuffled, null, 'id');
+        $targets = $order === null
+            ? $shuffled
+            : array_values(array_filter(array_map(static fn(int $id): ?array => $byId[$id] ?? null, $order)));
 
-        foreach ($shuffled as $target) {
-            $distractors = self::distractors($shuffled, $target);
+        foreach ($targets as $target) {
+            $rank = array_flip($confused[$target['id']] ?? []);
+            $candidates = $shuffled;
+            // Сначала спутанные с этим словом, потом ближе по типу; дальше
+            // distractors() оставит первую из одинаковых.
+            usort($candidates, static fn(array $a, array $b): int => [$rank[$a['id']] ?? PHP_INT_MAX, self::closeness($target, $a)]
+                <=> [$rank[$b['id']] ?? PHP_INT_MAX, self::closeness($target, $b)]);
+
+            $distractors = self::distractors($candidates, $target);
             if (count($distractors) < self::OPTIONS - 1) {
                 continue;
             }
-
-            usort($distractors, static fn(array $a, array $b): int => self::closeness($target, $a) <=> self::closeness($target, $b));
 
             $options = [$target['id']];
             foreach (array_slice($distractors, 0, self::OPTIONS - 1) as $entry) {

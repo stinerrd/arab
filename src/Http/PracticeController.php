@@ -7,6 +7,7 @@ namespace Arab\Http;
 use Arab\I18n;
 use Arab\Practice\Choice;
 use Arab\Practice\Queue;
+use Arab\Progress\Tally;
 use Arab\Session;
 use Arab\StudyLanguage;
 use Arab\View;
@@ -14,8 +15,9 @@ use Random\Randomizer;
 
 /**
  * Упражнения. Верный ответ знает только сервер: он лежит в сессии, в
- * страницу уходят лишь варианты. Пока упражнения не трогают расписание
- * повторений — это этап 2.
+ * страницу уходят лишь варианты. Первый ответ на вопрос пишется в журнал
+ * и двигает прогресс (recordAnswer); загаданное — по прогрессу
+ * (practiceOrder).
  */
 final class PracticeController extends Controller
 {
@@ -80,6 +82,17 @@ final class PracticeController extends Controller
 
         // Повторная отправка того же ответа (двойной клик, «назад») не считается дважды.
         if (($state['answered'] ?? null) === null) {
+            $result = ($state['hinted'] ?? false) ? Tally::HINTED : ($correct ? Tally::CORRECT : Tally::WRONG);
+            // Спутанным считается только неверный ответ без подсказки; выбранное
+            // слово могли удалить, пока вопрос был открыт, — тогда без него.
+            $chosenExists = in_array($chosen, array_map(static fn(array $o): int => (int) $o['id'], $options), true);
+            $this->recordAnswer(
+                Choice::CODE,
+                (int) $target['id'],
+                $result,
+                $result === Tally::WRONG && $chosenExists ? $chosen : null,
+                isset($state['asked_at']) ? (int) $state['asked_at'] : null,
+            );
             $_SESSION[self::STATE]['answered'] = $chosen;
             $_SESSION[self::STATE]['total'] = (int) ($state['total'] ?? 0) + 1;
             $_SESSION[self::STATE]['right'] = (int) ($state['right'] ?? 0) + ($correct && !($state['hinted'] ?? false) ? 1 : 0);
@@ -159,7 +172,10 @@ final class PracticeController extends Controller
             }
         }
 
-        $built = Choice::build($this->entries()->practicePool(), $state['recent'] ?? [], new Randomizer());
+        $pool = $this->entries()->practicePool();
+        $random = new Randomizer();
+        $plan = $this->practiceOrder(Choice::CODE, $pool, $state['recent'] ?? [], $random);
+        $built = Choice::question($plan['order'], $pool, $this->studyLang(), $random, $plan['confused']);
 
         if ($built === null) {
             return null;
@@ -172,6 +188,7 @@ final class PracticeController extends Controller
             'options' => $built['options'],
             'answered' => null,
             'hinted' => false,
+            'asked_at' => self::nowMs(),
             'recent' => Queue::remember($state['recent'] ?? [], $built['target']),
             'right' => (int) ($state['right'] ?? 0),
             'total' => (int) ($state['total'] ?? 0),

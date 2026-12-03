@@ -311,6 +311,7 @@ button,
 
 input[type="text"],
 input[type="search"],
+input[type="number"],
 select,
 textarea {
     width: 100%;
@@ -395,7 +396,7 @@ textarea:focus {
 
 @media (min-width: 640px) {
     .search {
-        grid-template-columns: 2fr 1.2fr 1fr auto;
+        grid-template-columns: 1.6fr 1.2fr 1fr 1.2fr auto;
     }
 }
 
@@ -423,6 +424,7 @@ textarea:focus {
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-template-areas:
         "ru translit ar"
+        "progress progress progress"
         "meta meta meta";
     align-items: center;
     column-gap: 1rem;
@@ -463,6 +465,42 @@ textarea:focus {
     grid-area: meta;
 }
 
+/* Прогресс смотрящего: тонкая полоса под словом, отрезок на упражнение
+   (ширина — вес, seg-g-N), заливка — доля counted / N (bar-w-N). */
+.progress {
+    grid-area: progress;
+    display: flex;
+    gap: 2px;
+    height: 4px;
+    margin-top: 0.35rem;
+}
+
+.progress-seg {
+    display: block;
+    min-width: 0;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--line);
+    overflow: hidden;
+}
+
+.progress-fill {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+}
+
+.seg-g-1 { flex: 1 1 0; }
+.seg-g-2 { flex: 2 1 0; }
+.seg-g-3 { flex: 3 1 0; }
+.seg-g-4 { flex: 4 1 0; }
+.seg-g-5 { flex: 5 1 0; }
+.seg-g-6 { flex: 6 1 0; }
+.seg-g-7 { flex: 7 1 0; }
+.seg-g-8 { flex: 8 1 0; }
+.seg-g-9 { flex: 9 1 0; }
+.seg-g-10 { flex: 10 1 0; }
+
 /* Узко: транскрипция — своей строкой по центру, под словами. */
 @media (max-width: 520px) {
     .entry-row {
@@ -470,6 +508,7 @@ textarea:focus {
         grid-template-areas:
             "ru ar"
             "translit translit"
+            "progress progress"
             "meta meta";
     }
 
@@ -1311,4 +1350,14 @@ a.tile:hover {
 
 .bar-w-100 {
     width: 100%;
+}
+
+/* Настройки */
+
+.settings-form {
+    max-inline-size: 32rem;
+}
+
+.settings-form input[type="number"] {
+    max-inline-size: 8rem;
 }

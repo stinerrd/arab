@@ -18,7 +18,15 @@ use Arab\Suggest\Gemini;
 use Arab\Suggest\Quota;
 use Arab\Suggest\RussianTransliterator;
 use Arab\Suggest\SuggestException;
+use Arab\Practice\Exercises;
+use Arab\Practice\Queue;
+use Arab\Progress\Answers;
+use Arab\Progress\Day;
+use Arab\Progress\Picker;
+use Arab\Progress\Score;
+use Arab\Progress\Settings;
 use PDO;
+use Random\Randomizer;
 
 abstract class Controller
 {
@@ -27,6 +35,9 @@ abstract class Controller
     private ?Variants $variants = null;
     private ?Recordings $recordings = null;
     private ?TtsCache $tts = null;
+    private ?Answers $answers = null;
+    /** @var list<array<string, mixed>>|null */
+    private ?array $catalog = null;
 
     /**
      * $userName — имя (Remote-User), пишется в created_by новых записей и
@@ -59,6 +70,84 @@ abstract class Controller
     protected function variants(): Variants
     {
         return $this->variants ??= new Variants($this->pdo, $this->entries());
+    }
+
+    protected function answers(): Answers
+    {
+        return $this->answers ??= new Answers($this->pdo, Day::zone());
+    }
+
+    /** @return list<array<string, mixed>> Exercises::catalog */
+    protected function exerciseCatalog(): array
+    {
+        return $this->catalog ??= Exercises::catalog($this->pdo);
+    }
+
+    /**
+     * Порядок загадывания упражнения $code по прогрессу вошедшего
+     * (Progress\Picker) и кого он путал с кем.
+     *
+     * @param list<array<string, mixed>> $pool practicePool
+     * @param list<int> $recent
+     * @return array{order: list<int>, confused: array<int, list<int>>}
+     */
+    protected function practiceOrder(string $code, array $pool, array $recent, Randomizer $random): array
+    {
+        $exercise = Exercises::find($this->exerciseCatalog(), $code);
+        $class = Exercises::CLASSES[$code];
+        $candidates = [];
+
+        foreach ($pool as $entry) {
+            if (($exercise === null || Score::appliesTo($exercise, (string) $entry['kind'])) && $class::accepts($entry, $this->studyLang())) {
+                $candidates[] = (int) $entry['id'];
+            }
+        }
+
+        if ($exercise === null) {
+            return ['order' => Queue::demote($random->shuffleArray($candidates), $recent), 'confused' => []];
+        }
+
+        $order = Picker::order(
+            $candidates,
+            $this->answers()->forExercise($this->userId, (int) $exercise['id']),
+            $this->answers()->firstAnswered($this->userId),
+            $recent,
+            time(),
+            Day::zone(),
+            Settings::required($this->pdo, $this->userId),
+            Settings::newPerDay($this->pdo, $this->userId),
+            $random,
+        );
+
+        return ['order' => $order, 'confused' => $this->answers()->confusions($this->userId, (int) $exercise['id'])];
+    }
+
+    /**
+     * Ответ в журнал и прогресс — один раз на вопрос, в первый решающий
+     * момент. $askedAtMs — когда вопрос показан (в состоянии сессии).
+     */
+    protected function recordAnswer(string $code, int $entryId, string $result, ?int $chosenEntryId, ?int $askedAtMs): void
+    {
+        $exercise = Exercises::find($this->exerciseCatalog(), $code);
+        if ($exercise === null) {
+            return;
+        }
+
+        $this->answers()->record(
+            $this->userId,
+            $entryId,
+            (int) $exercise['id'],
+            $result,
+            $chosenEntryId,
+            $askedAtMs === null ? null : self::nowMs() - $askedAtMs,
+            time(),
+            Settings::required($this->pdo, $this->userId),
+        );
+    }
+
+    protected static function nowMs(): int
+    {
+        return (int) (microtime(true) * 1000);
     }
 
     protected function recordings(): Recordings

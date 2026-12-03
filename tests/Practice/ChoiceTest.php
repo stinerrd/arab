@@ -131,6 +131,45 @@ final class ChoiceTest extends TestCase
         }
     }
 
+    public function testConfusedEntriesComeFirstAsDistractors(): void
+    {
+        // Цель — существительное; спутанные 9 и 10 — глаголы, но идут раньше близких по части речи.
+        $pool = [self::entry(1, 'n1', 'сущ 1', 'word', 'noun')];
+        for ($i = 2; $i <= 8; $i++) {
+            $pool[] = self::entry($i, 'n' . $i, 'сущ ' . $i, 'word', 'noun');
+        }
+        $pool[] = self::entry(9, 'v9', 'гл 9', 'word', 'verb');
+        $pool[] = self::entry(10, 'v10', 'гл 10', 'word', 'verb');
+
+        for ($seed = 0; $seed < 30; $seed++) {
+            $q = Choice::build($pool, [], self::random($seed), [1], [1 => [10, 9]]);
+
+            self::assertSame(1, $q['target']);
+            self::assertContains(9, $q['options'], "seed {$seed}");
+            self::assertContains(10, $q['options'], "seed {$seed}");
+        }
+    }
+
+    public function testConfusedHomographIsStillNotAnOption(): void
+    {
+        // Спутал с омографом (та же форма без огласовок) — верным он и так считается, в варианты не идёт.
+        $pool = [self::entry(1, 'ktb', 'писал'), self::entry(2, 'ktb', 'книги'), ...self::words(6, 3)];
+
+        for ($seed = 0; $seed < 30; $seed++) {
+            $q = Choice::build($pool, [], self::random($seed), [1], [1 => [2]]);
+            self::assertNotContains(2, $q['options'], "seed {$seed}");
+        }
+    }
+
+    public function testOrderDecidesTheTarget(): void
+    {
+        $q = Choice::build(self::words(10), [], self::random(3), [7, 2]);
+
+        self::assertSame(7, $q['target']);
+        self::assertSame(7, Choice::question([7, 2], self::words(10), 'ar', self::random(3))['target']);
+        self::assertNull(Choice::build(self::words(10), [], self::random(3), [99]), 'кандидат не из пула');
+    }
+
     public function testPoolAndFindManyCoverAllAuthors(): void
     {
         $pdo = Database::migrated();

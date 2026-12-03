@@ -10,6 +10,9 @@
  * @var array<string, string> $ttsKeys TtsCache::ref() => ключ кэша синтеза
  * @var array<string, string> $ttsFailed TtsCache::ref() => не прошли самопроверку
  * @var string $studyLang ar | ru — у какого языка помечать «нет звука»
+ * @var array<int, list<array{code: string, name_ru: string, name_ar: string, weight: int, counted: int, share: float}>> $progress
+ *     entry_id => отрезки полосы прогресса смотрящего (Progress\Score::segments)
+ * @var int $required N из настроек
  */
 use Arab\ArabicText;
 use Arab\Audio\TtsCache;
@@ -17,9 +20,15 @@ use Arab\Dictionary\Categories;
 use Arab\Dictionary\EntryFilter;
 use Arab\Dictionary\Grammar;
 use Arab\I18n;
+use Arab\Progress\Score;
 use Arab\View;
 
 $pages = max(1, (int) ceil($total / EntryFilter::PAGE_SIZE));
+$progressLabels = [Score::LEARNED => I18n::t('Изученные'), Score::LEARNING => I18n::t('В работе'), Score::NEW => I18n::t('Новые')];
+// Ширина — классами (CSP не пускает style=""): отрезок — flex-grow по весу,
+// заливка — bar-w-N с шагом 5 %.
+$fillClass = static fn(float $share): string => 'bar-w-' . (int) (round($share * 20) * 5);
+$exerciseName = static fn(array $segment): string => I18n::lang() === 'ar' ? $segment['name_ar'] : $segment['name_ru'];
 ?>
 <div class="page-head">
     <h1><?= View::t('Словарь') ?> <span class="muted"><?= $total ?></span></h1>
@@ -40,6 +49,12 @@ $pages = max(1, (int) ceil($total / EntryFilter::PAGE_SIZE));
         <option value=""><?= View::t('Слова и фразы') ?></option>
         <?php foreach (Grammar::KINDS as $kind => $label): ?>
             <option value="<?= View::e($kind) ?>" <?= $kind === $filter->kind ? 'selected' : '' ?>><?= View::e($label) ?></option>
+        <?php endforeach; ?>
+    </select>
+    <select name="progress" aria-label="<?= View::t('Прогресс') ?>">
+        <option value=""><?= View::t('Любой прогресс') ?></option>
+        <?php foreach ($progressLabels as $status => $label): ?>
+            <option value="<?= View::e($status) ?>" <?= $status === $filter->progress ? 'selected' : '' ?>><?= View::e($label) ?></option>
         <?php endforeach; ?>
     </select>
     <?php if ($filter->root !== null): ?>
@@ -99,6 +114,15 @@ $pages = max(1, (int) ceil($total / EntryFilter::PAGE_SIZE));
                     <a class="ar" lang="ar" dir="rtl" href="/entries/<?= (int) $entry['id'] ?>"><?= View::e($entry['arabic']) ?></a>
                     <?php View::partial('partials/speak', ['text' => $entry['arabic'], 'lang' => null, 'recording' => $recordingIds[(int) $entry['id']] ?? null, 'tts' => $ttsKeys['|' . $entry['arabic']] ?? null, 'ttsFailed' => isset($ttsFailed['|' . $entry['arabic']]), 'markMissing' => $studyLang === 'ar']); ?>
                 </div>
+                <?php $bar = $progress[(int) $entry['id']] ?? []; ?>
+                <?php if ($bar !== []): ?>
+                    <?php $barTitle = implode(' · ', array_map(static fn(array $seg): string => $exerciseName($seg) . ' ' . $seg['counted'] . '/' . $required, $bar)); ?>
+                    <div class="progress" role="img" title="<?= View::e($barTitle) ?>" aria-label="<?= View::e($barTitle) ?>">
+                        <?php foreach ($bar as $segment): ?>
+                            <span class="progress-seg seg-g-<?= min(10, $segment['weight']) ?>"><span class="progress-fill <?= $fillClass($segment['share']) ?>"></span></span>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
                 <div class="entry-meta">
                     <?php if ($entry['kind'] === 'phrase'): ?><span class="badge"><?= View::t('фраза') ?></span><?php endif; ?>
                     <?php if (!ArabicText::hasHarakat($entry['arabic'])): ?><span class="badge badge-warn" title="<?= View::t('Без огласовок озвучка может прочитать слово неверно') ?>"><?= View::t('без огласовок') ?></span><?php endif; ?>

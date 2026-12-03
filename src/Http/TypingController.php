@@ -7,6 +7,7 @@ namespace Arab\Http;
 use Arab\I18n;
 use Arab\Practice\Queue;
 use Arab\Practice\Typing;
+use Arab\Progress\Tally;
 use Arab\Session;
 use Arab\StudyLanguage;
 use Arab\View;
@@ -15,7 +16,8 @@ use Random\Randomizer;
 /**
  * Упражнение «напиши по-арабски». Ответ знает только сервер (в сессии под
  * токеном). Ошибся — разбор по буквам и попытка снова, пока не выйдет или
- * пока не нажата «Сдаться». В счёт идёт первая попытка.
+ * пока не нажата «Сдаться». В счёт и в журнал ответов (прогресс) идёт
+ * первая попытка.
  */
 final class TypingController extends Controller
 {
@@ -60,6 +62,7 @@ final class TypingController extends Controller
         }
 
         if ($this->postString('give_up') !== null) {
+            $this->recordFirst($state, (int) $target['id'], false);
             $this->finish($target, false, true);
         }
 
@@ -76,6 +79,7 @@ final class TypingController extends Controller
 
         $_SESSION[self::STATE]['attempts'] = (int) $state['attempts'] + 1;
         $result = Typing::check($typed, Typing::accepted($pool, $target, $lang), $lang);
+        $this->recordFirst($state, (int) $target['id'], $result['correct']);
 
         if ($result['correct']) {
             $this->finish($target, $state['attempts'] === 0 && !($state['hinted'] ?? false), false);
@@ -122,6 +126,28 @@ final class TypingController extends Controller
             'arabic' => $target['arabic'],
             'audio' => $this->audioUrl($target),
         ]);
+    }
+
+    /**
+     * В журнал — только первая проверка или «Сдаться» без проверки:
+     * исправления после ошибки прогресс не двигают. Подсказка до этого
+     * момента — hinted при любом исходе.
+     */
+    private function recordFirst(array $state, int $entryId, bool $correct): void
+    {
+        if ($state['recorded'] ?? false) {
+            return;
+        }
+
+        $this->recordAnswer(
+            Typing::CODE,
+            $entryId,
+            ($state['hinted'] ?? false) ? Tally::HINTED : ($correct ? Tally::CORRECT : Tally::WRONG),
+            null,
+            isset($state['asked_at']) ? (int) $state['asked_at'] : null,
+        );
+        // Только после записи: упала база — первая попытка не потеряна, следующая запишется.
+        $_SESSION[self::STATE]['recorded'] = true;
     }
 
     /** Вопрос решён: верно (с первой попытки или нет) или сдался. */
@@ -180,7 +206,10 @@ final class TypingController extends Controller
             }
         }
 
-        $id = Typing::pick($this->entries()->practicePool(), $state['recent'] ?? [], new Randomizer(), $this->studyLang());
+        $pool = $this->entries()->practicePool();
+        $random = new Randomizer();
+        $plan = $this->practiceOrder(Typing::CODE, $pool, $state['recent'] ?? [], $random);
+        $id = Typing::question($plan['order'], $pool, $this->studyLang(), $random)['target'] ?? null;
         $target = $id === null ? null : $this->entries()->find($id);
 
         if ($target === null) {
@@ -195,6 +224,8 @@ final class TypingController extends Controller
             'solved' => false,
             'gave_up' => false,
             'hinted' => false,
+            'recorded' => false,
+            'asked_at' => self::nowMs(),
             'last' => null,
             'recent' => Queue::remember($state['recent'] ?? [], $id),
             'right' => (int) ($state['right'] ?? 0),

@@ -7,8 +7,12 @@ namespace Arab\Http;
 use Arab\Audio\TtsCache;
 use Arab\I18n;
 use Arab\Config;
+use Arab\Dictionary\Entries;
 use Arab\Dictionary\EntryFilter;
 use Arab\Dictionary\EntryForm;
+use Arab\Progress\Answers;
+use Arab\Progress\Score;
+use Arab\Progress\Settings;
 use Arab\Session;
 use Arab\View;
 use DomainException;
@@ -18,7 +22,11 @@ final class EntryController extends Controller
     public function index(): void
     {
         $filter = EntryFilter::fromQuery($_GET);
-        $result = $this->entries()->search($filter);
+        $required = Settings::required($this->pdo, $this->userId);
+        $result = $this->entries()->search(
+            $filter,
+            $filter->progress === null ? null : Answers::statusSql($filter->progress, $this->userId, $this->exerciseCatalog(), $required, Config::ttsModel(), $this->studyLang()),
+        );
         $categories = $this->categories()->all();
 
         $activeCategory = null;
@@ -43,10 +51,55 @@ final class EntryController extends Controller
             'ttsKeys' => $this->tts()->cached($texts),
             'ttsFailed' => $this->tts()->failedOf($texts),
             'studyLang' => $this->studyLang(),
+            'progress' => $this->progressBars($result['items'], $required),
+            'required' => $required,
             'total' => $result['total'],
             'categories' => $categories,
             'activeCategory' => $activeCategory,
         ]);
+    }
+
+    /**
+     * Полоса прогресса смотрящего у каждой записи страницы: отрезки по
+     * подходящим упражнениям (Progress\Score). Один запрос word_progress на
+     * страницу; звук спрашивается, только если есть упражнение needs_audio.
+     *
+     * @param list<array<string, mixed>> $items
+     * @return array<int, list<array{code: string, name_ru: string, name_ar: string, weight: int, counted: int, share: float}>>
+     */
+    private function progressBars(array $items, int $required): array
+    {
+        $ids = array_map(static fn(array $e): int => (int) $e['id'], $items);
+        $catalog = $this->exerciseCatalog();
+        $counted = $this->answers()->counted($this->userId, $ids);
+        $withAudio = in_array(1, array_column($catalog, 'needs_audio'), true) ? $this->withAudio($ids) : [];
+
+        $bars = [];
+        foreach ($items as $entry) {
+            $id = (int) $entry['id'];
+            $applicable = Score::applicable($catalog, (string) $entry['kind'], isset($withAudio[$id]));
+            $bars[$id] = Score::segments($applicable, $counted[$id] ?? [], $required);
+        }
+
+        return $bars;
+    }
+
+    /**
+     * @param list<int> $ids
+     * @return array<int, true> записи со звуком изучаемого языка
+     */
+    private function withAudio(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        [$without, $params] = Entries::withoutAudioSql(Config::ttsModel(), $this->studyLang());
+        $marks = implode(',', array_fill(0, count($ids), '?'));
+        $st = $this->pdo->prepare("SELECT e.id FROM entry e WHERE e.id IN ({$marks}) AND NOT ({$without})");
+        $st->execute([...$ids, ...$params]);
+
+        return array_fill_keys(array_map('intval', $st->fetchAll(\PDO::FETCH_COLUMN)), true);
     }
 
     public function new(): void

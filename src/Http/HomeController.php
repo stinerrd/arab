@@ -6,6 +6,7 @@ namespace Arab\Http;
 
 use Arab\Config;
 use Arab\Dictionary\Stats;
+use Arab\Progress\Settings;
 use Arab\View;
 
 /** Главная — сводка по словарю. Сам словарь — /entries. */
@@ -20,6 +21,13 @@ final class HomeController extends Controller
 
         View::page('home', 'Обзор', [
             'stats' => (new Stats($this->pdo, Config::ttsModel(), $this->studyLang()))->summary(time()),
+            'progress' => $this->answers()->summary(
+                $this->userId,
+                $this->exerciseCatalog(),
+                Settings::required($this->pdo, $this->userId),
+                Config::ttsModel(),
+                $this->studyLang(),
+            ),
         ]);
     }
 }

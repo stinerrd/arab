@@ -62,6 +62,8 @@ final class Router
 
             ['POST', '#^/api/suggest$#', SuggestController::class, 'suggest'],
 
+            ['GET', '#^/settings$#', SettingsController::class, 'index'],
+            ['POST', '#^/settings$#', SettingsController::class, 'save'],
             ['POST', '#^/settings/language$#', SettingsController::class, 'language'],
             ['POST', '#^/settings/study-language$#', SettingsController::class, 'studyLanguage'],
         ];

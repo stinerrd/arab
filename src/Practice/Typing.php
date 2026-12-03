@@ -21,8 +21,38 @@ use Random\Randomizer;
  * formRu(): без регистра, ё = е, только кириллица и одиночные пробелы.
  * Верны переводы всех записей с той же формой без огласовок (омографы).
  */
-final class Typing
+final class Typing implements Exercise
 {
+    public const CODE = 'typing';
+
+    public static function code(): string
+    {
+        return self::CODE;
+    }
+
+    /** Только слова с непустой формой ответа на изучаемом языке. */
+    public static function accepts(array $entry, string $lang): bool
+    {
+        return $entry['kind'] === 'word' && self::answerForm($entry, $lang) !== '';
+    }
+
+    public static function question(array $order, array $pool, string $lang, Randomizer $random, array $confused = []): ?array
+    {
+        $byId = array_column($pool, null, 'id');
+        foreach ($order as $id) {
+            if (isset($byId[$id]) && self::accepts($byId[$id], $lang)) {
+                return ['target' => $id];
+            }
+        }
+
+        return null;
+    }
+
+    public static function correct(array $question, array $target, array $pool, string $response, string $lang): bool
+    {
+        return self::check($response, self::accepted($pool, $target, $lang), $lang)['correct'];
+    }
+
     /**
      * Загаданное: только слова — фразу набирать на экранной клавиатуре долго,
      * а проверяется она по-другому (порядок слов).
@@ -32,10 +62,7 @@ final class Typing
      */
     public static function pick(array $pool, array $recent, Randomizer $random, string $lang = 'ar'): ?int
     {
-        $words = array_values(array_filter(
-            $pool,
-            static fn(array $e): bool => $e['kind'] === 'word' && self::answerForm($e, $lang) !== '',
-        ));
+        $words = array_values(array_filter($pool, static fn(array $e): bool => self::accepts($e, $lang)));
 
         return Queue::order($words, $recent, $random)[0]['id'] ?? null;
     }

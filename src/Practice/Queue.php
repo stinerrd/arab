@@ -28,11 +28,34 @@ final class Queue
             return [];
         }
 
-        $recent = array_flip(array_slice($recent, -min(self::RECENT, count($pool) - 1)));
-        $shuffled = $random->shuffleArray($pool);
-        usort($shuffled, static fn(array $a, array $b): int => isset($recent[$a['id']]) <=> isset($recent[$b['id']]));
+        $byId = [];
+        foreach ($random->shuffleArray($pool) as $entry) {
+            $byId[$entry['id']] = $entry;
+        }
 
-        return $shuffled;
+        return array_map(static fn(int $id): array => $byId[$id], self::demote(array_keys($byId), $recent));
+    }
+
+    /**
+     * Тот же порядок, но последние загаданные — в конце (между собой — как
+     * были). Отодвигается не больше count − 1: одно слово в словаре
+     * загадывается и подряд.
+     *
+     * @param list<int> $ordered
+     * @param list<int> $recent
+     * @return list<int>
+     */
+    public static function demote(array $ordered, array $recent): array
+    {
+        if ($ordered === []) {
+            return [];
+        }
+
+        $recent = array_flip(array_slice($recent, -min(self::RECENT, count($ordered) - 1)));
+        $fresh = array_values(array_filter($ordered, static fn(int $id): bool => !isset($recent[$id])));
+        $stale = array_values(array_filter($ordered, static fn(int $id): bool => isset($recent[$id])));
+
+        return [...$fresh, ...$stale];
     }
 
     /**

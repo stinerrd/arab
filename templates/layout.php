@@ -18,10 +18,12 @@ $menu = [
         '/entries/categories' => ['🏷️', I18n::t('Категории')],
     ]],
     '/practice' => ['🎯', I18n::t('Практика'), []],
+    '/settings' => ['⚙️', I18n::t('Настройки'), []],
 ];
 $section = match (true) {
     $path === '/' => '/',
     str_starts_with($path, '/practice') => '/practice',
+    $path === '/settings' => '/settings',
     str_starts_with($path, '/entries/categories') => '/entries/categories',
     default => '/entries',
 };

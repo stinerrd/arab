@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Arab\Dictionary;
 
+use Arab\Progress\Answers;
+use Arab\Progress\Day;
+use Arab\Progress\Tally;
 use PDO;
 
 /**
@@ -50,11 +53,18 @@ final class Entries
     }
 
     /**
+     * @param array{string, list<mixed>}|null $extra ещё одно условие на e —
+     *     фильтр по прогрессу смотрящего (Progress\Answers::statusSql)
      * @return array{items: list<array<string, mixed>>, total: int}
      */
-    public function search(EntryFilter $filter): array
+    public function search(EntryFilter $filter, ?array $extra = null): array
     {
         [$where, $params] = $this->where($filter);
+
+        if ($extra !== null) {
+            $where .= " AND {$extra[0]}";
+            array_push($params, ...$extra[1]);
+        }
 
         $count = $this->pdo->prepare("SELECT COUNT(*) FROM entry e WHERE {$where}");
         $count->execute($params);
@@ -160,18 +170,29 @@ final class Entries
         });
     }
 
-    /** $author — кто правит: он станет автором новых категорий из формы. */
+    /**
+     * $author — кто правит: он станет автором новых категорий из формы.
+     * Изменилась форма без огласовок или перевод — прогресс слова у всех
+     * пользователей с нуля (Progress\Tally::resetsOnEdit), журнал остаётся.
+     */
     public function update(string $author, int $id, EntryForm $form, int $now): bool
     {
         return $this->transaction(function () use ($author, $id, $form, $now): bool {
             $values = $this->values($form);
+            $before = $this->pdo->prepare('SELECT arabic_plain, translation_ru FROM entry WHERE id = ? FOR UPDATE');
+            $before->execute([$id]);
+            $before = $before->fetch();
             $assignments = implode(', ', array_map(static fn(string $c): string => "{$c} = ?", array_keys($values)));
 
             $st = $this->pdo->prepare("UPDATE entry SET {$assignments}, updated_at = ? WHERE id = ?");
             $st->execute([...array_values($values), $now, $id]);
 
-            if ($st->rowCount() === 0) {
+            if ($before === false) {
                 return false;
+            }
+
+            if (Tally::resetsOnEdit($before, $values)) {
+                (new Answers($this->pdo, Day::zone()))->resetEntry($id, $now);
             }
 
             $this->replaceCategories($author, $id, $form, $now);
@@ -221,7 +242,7 @@ final class Entries
         return true;
     }
 
-    /** Карточки, история, варианты и связи с категориями уходят каскадом. */
+    /** Ответы, прогресс, варианты, звук и связи с категориями уходят каскадом. */
     public function delete(int $id): bool
     {
         $st = $this->pdo->prepare('DELETE FROM entry WHERE id = ?');

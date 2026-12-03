@@ -149,52 +149,90 @@ final class SchemaTest extends TestCase
         $this->pdo->exec("DELETE FROM dialect WHERE code = 'lev'");
     }
 
-    public function testOneCardPerDirection(): void
+    public function testOldCardTablesAreGone(): void
+    {
+        $tables = $this->pdo->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+
+        self::assertNotContains('card', $tables);
+        self::assertNotContains('review_log', $tables);
+        self::assertContains('answer', $tables);
+        self::assertContains('word_progress', $tables);
+    }
+
+    public function testExerciseSeedHasChoiceForAllAndTypingForWords(): void
+    {
+        $rows = $this->pdo->query('SELECT code, applies_to, weight, counts_to_progress, active, needs_audio FROM exercise ORDER BY sort_order')->fetchAll();
+
+        self::assertSame(
+            [
+                ['code' => 'choice', 'applies_to' => 'any', 'weight' => 1, 'counts_to_progress' => 1, 'active' => 1, 'needs_audio' => 0],
+                ['code' => 'typing', 'applies_to' => 'word', 'weight' => 1, 'counts_to_progress' => 1, 'active' => 1, 'needs_audio' => 0],
+            ],
+            $rows,
+        );
+    }
+
+    public function testAnswerResultIsRestricted(): void
     {
         $entry = $this->insertEntry();
-        $this->insertCard($entry, 'AR_TO_NATIVE');
-        $this->insertCard($entry, 'NATIVE_TO_AR');
+        $this->insertAnswer($entry, 'hinted');
 
         $this->expectException(PDOException::class);
-        $this->insertCard($entry, 'AR_TO_NATIVE');
+        $this->insertAnswer($entry, 'skipped');
     }
 
-    public function testUnknownDirectionIsRejected(): void
+    public function testCountedCannotGoNegative(): void
     {
-        $this->expectException(PDOException::class);
-        $this->insertCard($this->insertEntry(), 'NATIVE_TO_AUDIO');
-    }
-
-    public function testRatingRange(): void
-    {
-        $card = $this->insertCard($this->insertEntry(), 'AR_TO_NATIVE');
-        $this->insertReview($card, 4);
+        $entry = $this->insertEntry();
 
         $this->expectException(PDOException::class);
-        $this->insertReview($card, 5);
+        $this->pdo->exec("INSERT INTO word_progress (user_id, entry_id, exercise_id, counted, last_answered_at) VALUES (1, {$entry}, 1, -1, 1000)");
     }
 
     public function testDeletingEntryRemovesItsDependentsButKeepsCategories(): void
     {
         $entry = $this->insertEntry();
-        $card = $this->insertCard($entry, 'AR_TO_NATIVE');
-        $this->insertReview($card, 3);
+        $this->insertAnswer($entry, 'correct');
+        $this->pdo->exec("INSERT INTO word_progress (user_id, entry_id, exercise_id, counted, last_answered_at) VALUES (1, {$entry}, 1, 1, 1000)");
         $this->insertVariant($entry, 'egy', 'كتاب');
         $category = $this->insertCategory('еда', null);
         $this->pdo->exec("INSERT INTO entry_category (entry_id, category_id) VALUES ({$entry}, {$category})");
 
         $this->pdo->exec("DELETE FROM entry WHERE id = {$entry}");
 
-        foreach (['card', 'review_log', 'entry_category', 'entry_variant'] as $table) {
+        foreach (['answer', 'word_progress', 'entry_category', 'entry_variant'] as $table) {
             self::assertSame(0, (int) $this->pdo->query("SELECT COUNT(*) FROM {$table}")->fetchColumn(), $table);
         }
         self::assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM category')->fetchColumn());
     }
 
+    public function testDeletingChosenEntryKeepsTheAnswer(): void
+    {
+        $target = $this->insertEntry();
+        $chosen = $this->insertEntry(['arabic' => 'قَلَم', 'arabic_plain' => 'قلم', 'translation_ru' => 'ручка']);
+        $this->insertAnswer($target, 'wrong', $chosen);
+
+        $this->pdo->exec("DELETE FROM entry WHERE id = {$chosen}");
+
+        self::assertSame([null], $this->pdo->query('SELECT chosen_entry_id FROM answer')->fetchAll(PDO::FETCH_COLUMN));
+    }
+
+    public function testDeletingUserRemovesAnswersAndProgress(): void
+    {
+        $entry = $this->insertEntry();
+        $this->insertAnswer($entry, 'correct');
+        $this->pdo->exec("INSERT INTO word_progress (user_id, entry_id, exercise_id, counted, last_answered_at) VALUES (1, {$entry}, 1, 1, 1000)");
+
+        $this->pdo->exec('DELETE FROM user WHERE id = 1');
+
+        self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM answer')->fetchColumn());
+        self::assertSame(0, (int) $this->pdo->query('SELECT COUNT(*) FROM word_progress')->fetchColumn());
+    }
+
     public function testForeignKeysAreEnforced(): void
     {
         $this->expectException(PDOException::class);
-        $this->pdo->exec('INSERT INTO card (entry_id, direction, created_at) VALUES (999, \'AR_TO_NATIVE\', 1000)');
+        $this->insertAnswer(999, 'correct');
     }
 
     public function testStringsCompareByteWise(): void
@@ -251,19 +289,10 @@ final class SchemaTest extends TestCase
         )->execute([$entry, $arabic, $arabic, $dialect]);
     }
 
-    private function insertCard(int $entry, string $direction): int
-    {
-        $this->pdo->prepare('INSERT INTO card (entry_id, direction, created_at) VALUES (?, ?, 1000)')
-            ->execute([$entry, $direction]);
-
-        return (int) $this->pdo->lastInsertId();
-    }
-
-    private function insertReview(int $card, int $rating): void
+    private function insertAnswer(int $entry, string $result, ?int $chosen = null): void
     {
         $this->pdo->prepare(
-            'INSERT INTO review_log (card_id, reviewed_at, rating, ease_before, ease_after, interval_before, interval_after)
-             VALUES (?, 1000, ?, 2.5, 2.5, 0, 1)'
-        )->execute([$card, $rating]);
+            'INSERT INTO answer (user_id, entry_id, exercise_id, result, chosen_entry_id, answered_at) VALUES (1, ?, 1, ?, ?, 1000)'
+        )->execute([$entry, $result, $chosen]);
     }
 }

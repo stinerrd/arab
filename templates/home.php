@@ -5,11 +5,13 @@
  * пускает style="".
  *
  * @var array{total: int, words: int, phrases: int, partsOfSpeech: array<string, int>, withoutHarakat: int, lastWeek: int, categories: int, uncategorized: int, audio: array{native: int, synthesized: int, missing: int, failed: int}} $stats
+ * @var array{learned: int, learning: int, new: int, total: int} $progress прогресс вошедшего (Progress\Answers::summary)
  */
 use Arab\Auth;
 use Arab\Dictionary\EntryFilter;
 use Arab\Dictionary\Grammar;
 use Arab\I18n;
+use Arab\Progress\Score;
 use Arab\View;
 
 $barClass = static function (int $value, int $max): string {
@@ -45,6 +47,22 @@ $entries = static fn(int $n): string => I18n::plural($n, 'запись', 'зап
             <?php if ($stats['uncategorized'] > 0): ?>
                 <span class="tile-note muted"><?= View::t('{n} без категории', ['n' => $stats['uncategorized']]) ?></span>
             <?php endif; ?>
+        </a>
+    </div>
+
+    <h2><?= View::t('Прогресс') ?></h2>
+    <div class="tiles">
+        <a class="tile" href="<?= View::e(View::url('/entries', ['progress' => Score::LEARNED])) ?>">
+            <span class="tile-value"><?= $progress['learned'] ?></span>
+            <span class="tile-label"><?= View::t('изучено из {total}', ['total' => $progress['total']]) ?></span>
+        </a>
+        <a class="tile" href="<?= View::e(View::url('/entries', ['progress' => Score::LEARNING])) ?>">
+            <span class="tile-value"><?= $progress['learning'] ?></span>
+            <span class="tile-label"><?= View::t('в работе') ?></span>
+        </a>
+        <a class="tile" href="<?= View::e(View::url('/entries', ['progress' => Score::NEW])) ?>">
+            <span class="tile-value"><?= $progress['new'] ?></span>
+            <span class="tile-label"><?= View::t('ещё не встречались') ?></span>
         </a>
     </div>
 

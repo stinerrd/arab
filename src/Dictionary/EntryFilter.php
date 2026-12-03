@@ -5,13 +5,15 @@ declare(strict_types=1);
 namespace Arab\Dictionary;
 
 use Arab\ArabicText;
+use Arab\Progress\Score;
 use Arab\Text;
 
 /**
- * Фильтр списка из адресной строки: ?q=…&category=…&root=…&kind=…&pos=…&audio=…&page=…
+ * Фильтр списка из адресной строки: ?q=…&category=…&root=…&kind=…&pos=…&audio=…&progress=…&page=…
  *
  * pos — часть речи или POS_NONE (не указана); audio=AUDIO_NONE — слова без
  * звукового файла (ни записи носителя, ни синтеза): у них 🔊 — голос браузера.
+ * progress — learned / learning / new по прогрессу смотрящего (Progress\Score).
  */
 final class EntryFilter
 {
@@ -27,6 +29,7 @@ final class EntryFilter
         public readonly int $page = 1,
         public readonly ?string $partOfSpeech = null,
         public readonly bool $withoutAudio = false,
+        public readonly ?string $progress = null,
     ) {
     }
 
@@ -41,13 +44,16 @@ final class EntryFilter
         $pos = $get['pos'] ?? null;
         $pos = is_string($pos) && ($pos === self::POS_NONE || isset(Grammar::PARTS_OF_SPEECH[$pos])) ? $pos : null;
 
-        return new self(mb_substr($query, 0, 200), $category ?: null, $root, $kind, $page, $pos, ($get['audio'] ?? null) === self::AUDIO_NONE);
+        $progress = $get['progress'] ?? null;
+        $progress = is_string($progress) && in_array($progress, Score::STATUSES, true) ? $progress : null;
+
+        return new self(mb_substr($query, 0, 200), $category ?: null, $root, $kind, $page, $pos, ($get['audio'] ?? null) === self::AUDIO_NONE, $progress);
     }
 
     public function isEmpty(): bool
     {
         return $this->query === '' && $this->categoryId === null && $this->root === null && $this->kind === null
-            && $this->partOfSpeech === null && !$this->withoutAudio;
+            && $this->partOfSpeech === null && !$this->withoutAudio && $this->progress === null;
     }
 
     public function offset(): int
@@ -71,6 +77,7 @@ final class EntryFilter
             'kind' => $this->kind,
             'pos' => $this->partOfSpeech,
             'audio' => $this->withoutAudio ? self::AUDIO_NONE : null,
+            'progress' => $this->progress,
             'page' => $this->page > 1 ? $this->page : null,
         ];
 
