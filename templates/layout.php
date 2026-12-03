@@ -36,6 +36,9 @@ $otherStudy = StudyLanguage::other(StudyLanguage::current());
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
     <title><?= View::t($title) ?> · عربي</title>
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+    <link rel="icon" href="<?= View::e(View::asset('favicon.svg')) ?>" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="stylesheet" href="<?= View::e(View::asset('app.css')) ?>">
     <script src="<?= View::e(View::asset('app.js')) ?>" defer></script>
 </head>

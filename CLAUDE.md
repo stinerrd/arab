@@ -185,6 +185,11 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
   `layout.php`, `View::partial` — кусок внутри шаблона. Всё внешнее — через
   `View::e()`. Статика — через
   `View::asset()` (версия по `filemtime`, nginx кеширует `/assets/` на год).
+- Значок — «ع» белым на `--accent` (`#0f766e`): `public/favicon.ico` (16/32/48),
+  `public/apple-touch-icon.png` (180), `public/assets/favicon.svg` (контур
+  буквы путём — от шрифтов браузера не зависит). Буква из Noto Naskh Arabic
+  Bold (OFL): контур — fontTools `SVGPathPen`, PNG/ICO — Pillow тем же
+  шрифтом. Ссылки — в `layout.php`.
 - CSP без `unsafe-inline` ни для скриптов, ни для стилей: инлайн-`<script>`
   и `style=""` не работают, всё в `public/assets/`.
 - `Db::connect()` — единственное место с настройками сессии MySQL
