@@ -50,8 +50,10 @@ final class Router
             ['GET', '#^/practice$#', PracticeController::class, 'index'],
             ['GET', '#^/practice/choice$#', PracticeController::class, 'choice'],
             ['POST', '#^/practice/choice$#', PracticeController::class, 'answer'],
+            ['POST', '#^/practice/choice/hint$#', PracticeController::class, 'hint'],
             ['GET', '#^/practice/typing$#', TypingController::class, 'show'],
             ['POST', '#^/practice/typing$#', TypingController::class, 'check'],
+            ['POST', '#^/practice/typing/hint$#', TypingController::class, 'hint'],
 
             ['POST', '#^/api/suggest$#', SuggestController::class, 'suggest'],
         ];

@@ -68,7 +68,7 @@ final class TypingController extends Controller
         $result = Typing::check($typed, Typing::accepted($pool, $target));
 
         if ($result['correct']) {
-            $this->finish($target, $state['attempts'] === 0, false);
+            $this->finish($target, $state['attempts'] === 0 && !($state['hinted'] ?? false), false);
         }
 
         $_SESSION[self::STATE]['last'] = ['typed' => $typed, 'letters' => $result['letters']];
@@ -83,6 +83,30 @@ final class TypingController extends Controller
             'letters' => $result['letters'],
             'attempts' => $_SESSION[self::STATE]['attempts'],
         ]);
+    }
+
+    /**
+     * Подсказка: загаданное слово по-арабски и его звук. Только JSON — без
+     * JS подсказок нет. Взял подсказку — решённое не идёт в счёт «с первой
+     * попытки».
+     */
+    public function hint(): void
+    {
+        Session::start();
+        $state = $_SESSION[self::STATE] ?? null;
+
+        if (!is_array($state) || !isset($state['token']) || !hash_equals((string) $state['token'], (string) $this->postString('token'))) {
+            View::json(['error' => 'Этот вопрос уже сменился.', 'stale' => true], 409);
+        }
+
+        $target = $this->entries()->find($this->owner, (int) $state['target'])
+            ?? View::json(['error' => 'Слово из вопроса удалено.', 'stale' => true], 409);
+
+        if (!($state['solved'] ?? false)) {
+            $_SESSION[self::STATE]['hinted'] = true;
+        }
+
+        View::json(['arabic' => $target['arabic'], 'audio' => $this->audioUrl($target)]);
     }
 
     /** Вопрос решён: верно (с первой попытки или нет) или сдался. */
@@ -110,6 +134,7 @@ final class TypingController extends Controller
             'correct' => !$gaveUp,
             'solved' => true,
             'gaveUp' => $gaveUp,
+            'hinted' => (bool) ($_SESSION[self::STATE]['hinted'] ?? false),
             'arabic' => $target['arabic'],
             'transliteration' => $target['transliteration'],
             'audio' => $this->audioUrl($target),
@@ -148,6 +173,7 @@ final class TypingController extends Controller
             'attempts' => 0,
             'solved' => false,
             'gave_up' => false,
+            'hinted' => false,
             'last' => null,
             'recent' => Queue::remember($state['recent'] ?? [], $id),
             'right' => (int) ($state['right'] ?? 0),

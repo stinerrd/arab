@@ -78,7 +78,7 @@ final class PracticeController extends Controller
         if (($state['answered'] ?? null) === null) {
             $_SESSION[self::STATE]['answered'] = $chosen;
             $_SESSION[self::STATE]['total'] = (int) ($state['total'] ?? 0) + 1;
-            $_SESSION[self::STATE]['right'] = (int) ($state['right'] ?? 0) + ($correct ? 1 : 0);
+            $_SESSION[self::STATE]['right'] = (int) ($state['right'] ?? 0) + ($correct && !($state['hinted'] ?? false) ? 1 : 0);
         } else {
             $chosen = (int) $state['answered'];
             $correct = $chosen === $state['target'];
@@ -94,6 +94,7 @@ final class PracticeController extends Controller
 
         View::json([
             'correct' => $correct,
+            'hinted' => (bool) ($state['hinted'] ?? false),
             'chosen' => $chosen,
             'answer' => (int) $target['id'],
             'arabic' => $target['arabic'],
@@ -103,6 +104,30 @@ final class PracticeController extends Controller
             'translations' => array_map(static fn(array $o): array => ['id' => (int) $o['id'], 'translation_ru' => $o['translation_ru']], $options),
             'score' => $this->score(),
         ]);
+    }
+
+    /**
+     * Подсказка — звук загаданного слова (и само слово, для голоса браузера).
+     * Только JSON: без JS кнопки нет. Взял подсказку — верный ответ
+     * засчитывается, но в счёт «верно» не идёт.
+     */
+    public function hint(): void
+    {
+        Session::start();
+        $state = $_SESSION[self::STATE] ?? null;
+
+        if (!is_array($state) || !isset($state['token']) || !hash_equals((string) $state['token'], (string) $this->postString('token'))) {
+            View::json(['error' => 'Этот вопрос уже сменился.', 'stale' => true], 409);
+        }
+
+        $target = $this->entries()->find($this->owner, (int) $state['target'])
+            ?? View::json(['error' => 'Слово из вопроса удалено.', 'stale' => true], 409);
+
+        if (($state['answered'] ?? null) === null) {
+            $_SESSION[self::STATE]['hinted'] = true;
+        }
+
+        View::json(['arabic' => $target['arabic'], 'audio' => $this->audioUrl($target)]);
     }
 
     /**
@@ -133,6 +158,7 @@ final class PracticeController extends Controller
             'target' => $built['target'],
             'options' => $built['options'],
             'answered' => null,
+            'hinted' => false,
             'recent' => Queue::remember($state['recent'] ?? [], $built['target']),
             'right' => (int) ($state['right'] ?? 0),
             'total' => (int) ($state['total'] ?? 0),

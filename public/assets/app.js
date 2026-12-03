@@ -98,6 +98,65 @@ function playAudio(url, fallback) {
     playing.play().catch(fallback);
 }
 
+// Подсказка в упражнении: загаданное слово и его звук. Сервер отдаёт их
+// только по запросу и помечает вопрос «с подсказкой» — такой ответ не идёт в
+// счёт. Кнопка [data-hint-speak] — 🔊; запрос делается один раз на вопрос.
+function practiceHint(form, onStale) {
+    const button = form.querySelector('[data-hint-speak]');
+    let data = null;
+    let pending = null;
+
+    const load = () => {
+        if (data) {
+            return Promise.resolve(data);
+        }
+        if (!pending) {
+            const body = new FormData();
+            body.set('_csrf', form.querySelector('[name=_csrf]').value);
+            body.set('token', form.querySelector('[name=token]').value);
+            pending = fetch(button.dataset.hintUrl, {
+                method: 'POST',
+                body,
+                credentials: 'same-origin',
+                headers: { Accept: 'application/json' },
+            })
+                .then(async (response) => {
+                    const json = await response.json().catch(() => ({}));
+                    if (!response.ok) {
+                        if (json.stale) {
+                            onStale();
+                        }
+                        throw new Error(json.error || String(response.status));
+                    }
+                    data = json;
+                    return json;
+                })
+                .finally(() => { pending = null; });
+        }
+        return pending;
+    };
+
+    const play = (hint) => {
+        if (hint.audio) {
+            playAudio(hint.audio, () => Speech.speak(hint.arabic, 'ar'));
+        } else {
+            Speech.speak(hint.arabic, 'ar');
+        }
+    };
+
+    button.addEventListener('click', (event) => {
+        // Общий обработчик .speak не нужен: слова в кнопке ещё нет.
+        event.preventDefault();
+        event.stopPropagation();
+        load().then(play).catch(() => {});
+    });
+
+    return {
+        load,
+        reset: () => { data = null; },
+    };
+}
+
 document.addEventListener('click', (event) => {
     const button = event.target.closest('.speak');
     if (!button) {
@@ -587,6 +646,8 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
     let answered = false;
 
     const buttons = () => Array.from(options.querySelectorAll('.choice-option'));
+    // loadNext объявлена ниже, к моменту вызова уже есть.
+    const hint = practiceHint(form, () => loadNext());
 
     const showScore = (s) => {
         score.textContent = s.total > 0 ? 'Верно ' + s.right + ' из ' + s.total : '';
@@ -613,7 +674,7 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
             label.textContent = translation ? translation.translation_ru : '';
             label.hidden = false;
         });
-        verdict.textContent = json.correct ? 'Верно!' : 'Неверно';
+        verdict.textContent = json.correct ? (json.hinted ? 'Верно, с подсказкой' : 'Верно!') : 'Неверно';
         verdict.className = 'choice-verdict ' + (json.correct ? 'is-right' : 'is-wrong');
         answerLink.textContent = json.arabic;
         answerLink.href = json.entryUrl;
@@ -633,6 +694,7 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
 
     const renderQuestion = (q) => {
         token.value = q.token;
+        hint.reset();
         prompt.textContent = q.prompt;
         promptDe.textContent = q.translation_de || '';
         promptDe.hidden = !q.translation_de;
@@ -848,6 +910,31 @@ document.querySelectorAll('[data-typing]').forEach((form) => {
 
     const keyboard = form.querySelector('[data-keyboard]');
     ArabicKeyboard.mount(keyboard, input);
+    const hintWord = form.querySelector('[data-hint-word]');
+    const hint = practiceHint(form, () => loadNext());
+
+    // Клик по русскому слову показывает загаданное по-арабски, следующий — прячет.
+    prompt.classList.add('hint-toggle');
+    prompt.tabIndex = 0;
+    prompt.setAttribute('role', 'button');
+    prompt.title = 'Показать слово по-арабски (подсказка)';
+    const toggleHint = () => {
+        if (!hintWord.hidden) {
+            hintWord.hidden = true;
+            return;
+        }
+        hint.load().then((h) => {
+            hintWord.textContent = h.arabic;
+            hintWord.hidden = false;
+        }).catch(() => {});
+    };
+    prompt.addEventListener('click', toggleHint);
+    prompt.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            toggleHint();
+        }
+    });
 
     const showScore = (s) => {
         score.textContent = s.total > 0 ? 'С первой попытки ' + s.right + ' из ' + s.total : '';
@@ -878,7 +965,7 @@ document.querySelectorAll('[data-typing]').forEach((form) => {
         input.readOnly = true;
         actions.hidden = true;
         keyboard.hidden = true;
-        verdict.textContent = json.gaveUp ? 'Ответ' : 'Верно!';
+        verdict.textContent = json.gaveUp ? 'Ответ' : (json.hinted ? 'Верно, с подсказкой' : 'Верно!');
         verdict.className = 'choice-verdict ' + (json.gaveUp ? 'is-wrong' : 'is-right');
         answerLink.textContent = json.arabic;
         answerLink.href = json.entryUrl;
@@ -915,6 +1002,9 @@ document.querySelectorAll('[data-typing]').forEach((form) => {
             }
             const q = json.question;
             token.value = q.token;
+            hint.reset();
+            hintWord.hidden = true;
+            hintWord.textContent = '';
             prompt.textContent = q.prompt;
             promptDe.textContent = q.translation_de || '';
             promptDe.hidden = !q.translation_de;

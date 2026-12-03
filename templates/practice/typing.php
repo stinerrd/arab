@@ -24,7 +24,11 @@ $last = $question['last'] ?? null;
 
         <p class="choice-score muted" data-typing-score><?= $question['score']['total'] > 0 ? 'С первой попытки ' . $question['score']['right'] . ' из ' . $question['score']['total'] : '' ?></p>
 
-        <p class="choice-prompt" data-typing-prompt><?= View::e($question['prompt']) ?></p>
+        <p class="choice-prompt">
+            <span data-typing-prompt><?= View::e($question['prompt']) ?></span>
+            <button type="button" class="speak" data-hint-speak data-hint-url="/practice/typing/hint" aria-label="Послушать слово — подсказка" title="Послушать слово (подсказка)">🔊</button>
+        </p>
+        <p class="ar ar-big hint-word" lang="ar" dir="rtl" data-hint-word hidden></p>
         <p class="choice-prompt-de muted" data-typing-prompt-de lang="de"<?= $question['translation_de'] === null ? ' hidden' : '' ?>><?= View::e($question['translation_de'] ?? '') ?></p>
 
         <div class="typing-check" data-typing-check<?= $last === null ? ' hidden' : '' ?>>

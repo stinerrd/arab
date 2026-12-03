@@ -23,7 +23,10 @@ use Arab\View;
 
         <p class="choice-score muted" data-choice-score><?= $question['score']['total'] > 0 ? 'Верно ' . $question['score']['right'] . ' из ' . $question['score']['total'] : '' ?></p>
 
-        <p class="choice-prompt" data-choice-prompt><?= View::e($question['prompt']) ?></p>
+        <p class="choice-prompt">
+            <span data-choice-prompt><?= View::e($question['prompt']) ?></span>
+            <button type="button" class="speak" data-hint-speak data-hint-url="/practice/choice/hint" aria-label="Послушать слово — подсказка" title="Послушать слово (подсказка)">🔊</button>
+        </p>
         <p class="choice-prompt-de muted" data-choice-prompt-de lang="de"<?= $question['translation_de'] === null ? ' hidden' : '' ?>><?= View::e($question['translation_de'] ?? '') ?></p>
 
         <div class="choice-options" data-choice-options>
