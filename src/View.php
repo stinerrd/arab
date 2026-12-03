@@ -119,6 +119,23 @@ final class View
         exit;
     }
 
+    /**
+     * Вошёл через Authelia, но в arab не зарегистрирован. Ссылка «на главную»
+     * вела бы сюда же — вместо неё выход, чтобы войти под другим именем.
+     */
+    public static function unknownUser(string $name): never
+    {
+        http_response_code(403);
+        echo self::capture('layout', [
+            'title' => I18n::t('Нет доступа'),
+            'content' => self::capture('unknown-user', ['name' => $name]),
+            'user' => null,
+            'flash' => [],
+        ]);
+
+        exit;
+    }
+
     /** @param array<string, mixed> $data */
     public static function json(array $data, int $code = 200): never
     {

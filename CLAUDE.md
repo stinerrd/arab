@@ -28,7 +28,7 @@ Bereit → In Arbeit → Warten → Erledigt. Взялся за работу —
 ```bash
 # Локально в Docker: http://localhost:8490. MySQL 8.0 — сервис db, его файлы
 # в var/mysql, звук в var/data/audio
-cp .env.example .env               # ARAB_DEV_USER=dimi — вход в обход Authelia;
+cp .env.example .env               # ARAB_DEV_USER=stiner — вход в обход Authelia (имя из таблицы user);
                                    # ARAB_DB_PASSWORD, ARAB_DB_ROOT_PASSWORD — любые
 mkdir -p var/data var/mysql
 docker compose up -d --build
@@ -276,6 +276,11 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
 - `review_log` — каждый ответ: оценка 1–4, `mode` (`flashcard` / `choice` /
   `assemble` / `typing`), `ease` и интервал до и после, `duration_ms`. Нужен
   для статистики и для будущего перехода с SM-2 на FSRS без потери истории.
+- `user` — кого пускает приложение: `name` (логин Authelia, как в
+  `Remote-User`), `role` (пока NULL). Заведены `stiner` и `douna`
+  (миграция `002`). Новый пользователь — строка здесь (новой миграцией) и
+  учётка в Authelia с группой `arab`; одного без другого мало. `owner` у
+  записей пока строка с тем же именем, не `user.id`.
 - `setting` — `(owner, name) → value` в JSON: новая настройка без миграции.
 - Удаление `entry` каскадом удаляет карточки, историю, варианты и связи с
   категориями; сами категории остаются.
@@ -441,6 +446,12 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
 - `Remote-User` принимается только от адресов из `ARAB_TRUSTED_PROXIES`
   (Traefik). Пустое значение — вход закрыт целиком, как в `tandemlp`
   (`Config`/`Auth` оттуда).
+- После входа `Router` ищет имя в таблице `user` (`Users::findByName`) до
+  любого маршрута: нет — 403 со страницей «Нет доступа» и ссылкой `/logout`
+  (выход Authelia, войти под другим именем). Без входа — редирект на
+  `login.drepp.de`, как раньше. `/health` — мимо обоих.
+- Сравнение имён — `utf8mb4_bin`, то есть с учётом регистра, но PAD SPACE:
+  пробелы в конце не различаются (`Auth::resolve` их и так обрезает).
 - Сайт целиком открывает Authelia: группы `arab` и `admins`
   (`drepp.de/authelia/configuration.yml`). Внутри — `Auth::groups()` /
   `Auth::inGroup()` из `Remote-Groups` по тому же правилу доверенного прокси

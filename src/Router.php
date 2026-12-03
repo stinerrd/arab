@@ -104,6 +104,13 @@ final class Router
         $user = Auth::requireUser();
         I18n::load(Db::pdo(), $user);
 
+        // Учётка Authelia общая на все сервисы drepp.de: пускаем только тех,
+        // кто есть в таблице user.
+        if ((new Users(Db::pdo()))->findByName($user) === null) {
+            error_log('arab: вход без учётной записи: ' . $user);
+            View::unknownUser($user);
+        }
+
         if ($method === 'POST' && !Auth::checkCsrf((string) ($_POST['_csrf'] ?? ''))) {
             if (str_starts_with($path, '/api/')) {
                 View::json(['error' => 'Сессия устарела. Обнови страницу.'], 400);
