@@ -341,7 +341,6 @@ textarea:focus {
 /* Сообщения */
 
 .flash,
-.voice-banner,
 .duplicates,
 .hint-warn {
     padding: 0.6rem 0.8rem;
@@ -358,16 +357,10 @@ textarea:focus {
     color: var(--error-fg);
 }
 
-.voice-banner,
 .duplicates,
 .hint-warn {
     background: var(--warn-bg);
     color: var(--warn-fg);
-}
-
-.voice-banner {
-    margin-bottom: 1rem;
-    font-size: 0.9rem;
 }
 
 .duplicates ul {

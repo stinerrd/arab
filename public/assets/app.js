@@ -44,16 +44,9 @@ const Speech = (() => {
             return;
         }
         settled = true;
-        if (document.querySelector('.speak') && !hasArabic()) {
-            showBanner();
-        }
         while (queue.length > 0) {
             speak(...queue.shift());
         }
-    }
-
-    function hasArabic() {
-        return voices.some((v) => norm(v.lang).startsWith('ar'));
     }
 
     function pick(lang) {
@@ -62,16 +55,8 @@ const Speech = (() => {
             || voices.find((v) => norm(v.lang).startsWith('ar'));
     }
 
-    function showBanner() {
-        const banner = document.getElementById('voice-banner');
-        if (banner) {
-            banner.hidden = false;
-        }
-    }
-
     function speak(text, lang) {
         if (!synth) {
-            showBanner();
             return;
         }
         if (!settled) {
@@ -80,7 +65,6 @@ const Speech = (() => {
         }
         const voice = pick(lang || 'ar');
         if (!voice) {
-            showBanner();
             return;
         }
         synth.cancel();

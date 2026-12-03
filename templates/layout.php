@@ -66,12 +66,6 @@ $otherLang = I18n::lang() === 'ar' ? 'ru' : 'ar';
     <?php endif; ?>
 </header>
 <main>
-    <div class="voice-banner" id="voice-banner" hidden>
-        <?= View::t('В этом браузере нет арабского голоса — озвучка молчит не из-за ошибки.') ?>
-        <?= View::t('На Android: «Настройки → Синтез речи → Google» и скачать арабский язык.') ?>
-        <?= View::t('В Windows: «Параметры → Время и язык → Речь → Добавить голоса» → арабский.') ?>
-        <?= View::t('Firefox в Linux голосов не имеет вовсе.') ?>
-    </div>
     <?php foreach ($flash as $message): ?>
         <p class="flash flash-<?= View::e($message['type']) ?>" role="status" dir="auto"><?= View::t($message['message']) ?></p>
     <?php endforeach; ?>
