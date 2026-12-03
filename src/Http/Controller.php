@@ -12,6 +12,10 @@ use Arab\Config;
 use Arab\Dictionary\Categories;
 use Arab\Dictionary\Entries;
 use Arab\Dictionary\Variants;
+use Arab\Suggest\CategoryTranslator;
+use Arab\Suggest\Gemini;
+use Arab\Suggest\Quota;
+use Arab\Suggest\SuggestException;
 use PDO;
 
 abstract class Controller
@@ -113,6 +117,56 @@ abstract class Controller
         $tts = $this->tts()->cached([[(string) $entry['arabic'], null]])['|' . $entry['arabic']] ?? null;
 
         return $tts !== null ? '/audio/tts/' . $tts : null;
+    }
+
+    /**
+     * Арабские имена категориям, у которых есть только русское. Нет ключа,
+     * исчерпан дневной лимит или модель не ответила — категории остаются как
+     * есть. Имя, которое уже занято другой категорией, пропускается.
+     *
+     * @param list<int>|null $ids только эти; null — все без арабского имени
+     * @return int сколько категорий получили арабское имя
+     */
+    protected function translateCategories(?array $ids = null): int
+    {
+        $key = Config::geminiApiKey();
+        $missing = $this->categories()->missingArabic($this->owner, $ids);
+
+        if ($key === null || $missing === [] || !(new Quota($this->pdo))->take($this->owner, Config::suggestDailyLimit(), date('Y-m-d'))) {
+            return 0;
+        }
+
+        try {
+            return (new CategoryTranslator(new Gemini($key, Config::geminiModels())))->fill($this->categories(), $this->owner, $ids);
+        } catch (SuggestException $e) {
+            error_log('arab: перевод категорий: ' . $e->getMessage());
+
+            return 0;
+        }
+    }
+
+    /** То же, но после ответа браузеру: сохранение слова не ждёт модель. */
+    protected function translateCategoriesAfterResponse(): void
+    {
+        if (Config::geminiApiKey() === null || $this->categories()->missingArabic($this->owner) === []) {
+            return;
+        }
+
+        register_shutdown_function(function (): void {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
+            if (function_exists('fastcgi_finish_request')) {
+                fastcgi_finish_request();
+            }
+            ignore_user_abort(true);
+
+            try {
+                $this->translateCategories();
+            } catch (\Throwable $e) {
+                error_log('arab: перевод категорий после сохранения: ' . $e->getMessage());
+            }
+        });
     }
 
     protected function wantsJson(): bool

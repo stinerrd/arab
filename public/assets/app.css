@@ -160,6 +160,23 @@ h3 {
     background: var(--bg);
 }
 
+.menu-list a {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.menu-item-icon {
+    width: 1.4rem;
+    text-align: center;
+}
+
+/* Подпункт — с отступом под своим разделом. */
+.menu-list a.menu-sub {
+    padding-left: 2.6rem;
+    font-size: 0.95rem;
+}
+
 .menu-list a[aria-current="page"] {
     color: var(--accent);
     font-weight: 600;

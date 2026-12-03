@@ -39,10 +39,12 @@ final class Router
             ['POST', '#^/variants/(\d+)$#', VariantController::class, 'update'],
             ['POST', '#^/variants/(\d+)/delete$#', VariantController::class, 'delete'],
 
-            ['GET', '#^/categories$#', CategoryController::class, 'index'],
-            ['POST', '#^/categories$#', CategoryController::class, 'create'],
-            ['POST', '#^/categories/(\d+)$#', CategoryController::class, 'update'],
-            ['POST', '#^/categories/(\d+)/delete$#', CategoryController::class, 'delete'],
+            ['GET', '#^/entries/categories$#', CategoryController::class, 'index'],
+            ['POST', '#^/entries/categories$#', CategoryController::class, 'create'],
+            ['POST', '#^/entries/categories/translate$#', CategoryController::class, 'translate'],
+            ['POST', '#^/entries/categories/(\d+)$#', CategoryController::class, 'update'],
+            ['POST', '#^/entries/categories/(\d+)/delete$#', CategoryController::class, 'delete'],
+            ['GET', '#^/categories$#', CategoryController::class, 'moved'],
 
             ['POST', '#^/entries/(\d+)/recordings$#', RecordingController::class, 'create'],
             ['POST', '#^/recordings/(\d+)/delete$#', RecordingController::class, 'delete'],

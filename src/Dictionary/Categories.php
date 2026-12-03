@@ -117,6 +117,30 @@ final class Categories
         return ArabicText::containsArabic($whole) ? [null, $whole] : [$whole, null];
     }
 
+    /**
+     * Категории с русским именем, но без арабского — их переводит модель.
+     *
+     * @param list<int>|null $ids только эти; null — все
+     * @return list<array{id: int, name_ru: string}>
+     */
+    public function missingArabic(string $owner, ?array $ids = null): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $sql = 'SELECT id, name_ru FROM category WHERE owner = ? AND name_ar IS NULL AND name_ru IS NOT NULL';
+        $params = [$owner];
+        if ($ids !== null) {
+            $sql .= ' AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+            array_push($params, ...$ids);
+        }
+        $st = $this->pdo->prepare($sql . ' ORDER BY id');
+        $st->execute($params);
+
+        return $st->fetchAll();
+    }
+
     public function create(string $owner, ?string $nameRu, ?string $nameAr, int $now): int
     {
         [$nameRu, $nameAr] = $this->checked($owner, $nameRu, $nameAr, null);

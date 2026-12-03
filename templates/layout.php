@@ -8,18 +8,22 @@
 use Arab\View;
 
 $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
+// Разделы: адрес => [иконка, подпись, подпункты]. Подпункт — раздел внутри
+// раздела (категории — часть словаря).
 $menu = [
-    '/' => 'Обзор',
-    '/entries' => 'Словарь',
-    '/practice' => 'Практика',
-    '/categories' => 'Категории',
+    '/' => ['📊', 'Обзор', []],
+    '/entries' => ['📖', 'Словарь', [
+        '/entries/categories' => ['🏷️', 'Категории'],
+    ]],
+    '/practice' => ['🎯', 'Практика', []],
 ];
 $section = match (true) {
     $path === '/' => '/',
     str_starts_with($path, '/practice') => '/practice',
-    str_starts_with($path, '/categories') => '/categories',
+    str_starts_with($path, '/entries/categories') => '/entries/categories',
     default => '/entries',
 };
+$current = $menu[$section] ?? $menu['/entries'][2][$section];
 ?>
 <!doctype html>
 <html lang="ru">
@@ -38,12 +42,15 @@ $section = match (true) {
         <details class="menu" data-menu>
             <summary class="menu-toggle">
                 <span class="menu-icon" aria-hidden="true">☰</span>
-                <span><?= View::e($menu[$section]) ?></span>
+                <span><?= View::e($current[1]) ?></span>
                 <span class="sr-only">— меню</span>
             </summary>
             <nav class="menu-list" aria-label="Разделы">
-                <?php foreach ($menu as $href => $label): ?>
-                    <a href="<?= View::e($href) ?>"<?= $href === $section ? ' aria-current="page"' : '' ?>><?= View::e($label) ?></a>
+                <?php foreach ($menu as $href => [$icon, $label, $children]): ?>
+                    <a href="<?= View::e($href) ?>"<?= $href === $section ? ' aria-current="page"' : '' ?>><span class="menu-item-icon" aria-hidden="true"><?= $icon ?></span><?= View::e($label) ?></a>
+                    <?php foreach ($children as $childHref => [$childIcon, $childLabel]): ?>
+                        <a class="menu-sub" href="<?= View::e($childHref) ?>"<?= $childHref === $section ? ' aria-current="page"' : '' ?>><span class="menu-item-icon" aria-hidden="true"><?= $childIcon ?></span><?= View::e($childLabel) ?></a>
+                    <?php endforeach; ?>
                 <?php endforeach; ?>
             </nav>
         </details>

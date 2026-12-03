@@ -21,7 +21,6 @@ $entries = static fn(int $n): string => View::plural($n, 'запись', 'зап
 ?>
 <div class="page-head">
     <h1>Обзор</h1>
-    <a class="button" href="/entries/new">+ Слово</a>
 </div>
 
 <?php if ($stats['total'] === 0): ?>
@@ -37,7 +36,7 @@ $entries = static fn(int $n): string => View::plural($n, 'запись', 'зап
             <span class="tile-value"><?= $stats['lastWeek'] ?></span>
             <span class="tile-label">новых за 7 дней</span>
         </div>
-        <a class="tile" href="/categories">
+        <a class="tile" href="/entries/categories">
             <span class="tile-value"><?= $stats['categories'] ?></span>
             <span class="tile-label"><?= View::plural($stats['categories'], 'категория', 'категории', 'категорий') ?></span>
             <?php if ($stats['uncategorized'] > 0): ?>
