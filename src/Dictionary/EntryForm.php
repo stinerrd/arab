@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Dictionary;
 
+use Arab\I18n;
 use Arab\ArabicText;
 use Arab\Text;
 
@@ -110,7 +111,7 @@ final class EntryForm
         $newCategories = self::splitNames($post['new_categories'] ?? []);
         foreach ($newCategories as $name) {
             if (mb_strlen($name) > self::MAX_CATEGORY_NAME) {
-                $errors['categories'] = 'Название категории не длиннее ' . self::MAX_CATEGORY_NAME . ' символов.';
+                $errors['categories'] = I18n::t('Название категории не длиннее {n} символов.', ['n' => self::MAX_CATEGORY_NAME]);
             }
         }
 

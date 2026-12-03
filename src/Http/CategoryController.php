@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Http;
 
+use Arab\I18n;
 use Arab\Config;
 use Arab\Dictionary\Categories;
 use Arab\Session;
@@ -26,7 +27,8 @@ final class CategoryController extends Controller
             $id = $this->categories()->create($this->owner, $this->postString('name_ru'), $this->postString('name_ar'), time());
             $translated = $this->translateCategories([$id]) > 0;
             $category = $this->categories()->find($this->owner, $id);
-            Session::flash('Категория добавлена: ' . Categories::label($category) . ($translated ? ' (арабское имя — от модели, можно поправить)' : '') . '.');
+            $name = ['name' => Categories::label($category)];
+            Session::flash($translated ? I18n::t('Категория добавлена: {name}. Арабское имя — от модели, можно поправить.', $name) : I18n::t('Категория добавлена: {name}.', $name));
         } catch (DomainException $e) {
             Session::flash($e->getMessage(), 'error');
         }
@@ -55,7 +57,7 @@ final class CategoryController extends Controller
         $done = $this->translateCategories();
 
         Session::flash(
-            $done > 0 ? "Переведено на арабский: {$done} из {$missing}. Проверь и поправь, если надо." : 'Перевести не получилось — модель недоступна или лимит на сегодня исчерпан.',
+            $done > 0 ? I18n::t('Переведено на арабский: {done} из {total}. Проверь и поправь, если надо.', ['done' => $done, 'total' => $missing]) : I18n::t('Перевести не получилось — модель недоступна или лимит на сегодня исчерпан.'),
             $done > 0 ? 'ok' : 'error',
         );
         View::redirect('/entries/categories');
@@ -73,7 +75,7 @@ final class CategoryController extends Controller
         $category = $this->categories()->find($this->owner, $id) ?? View::error(404, 'Такой категории нет.');
         $this->categories()->delete($this->owner, $id);
 
-        Session::flash('Категория удалена: ' . Categories::label($category) . '. Слова остались.');
+        Session::flash(I18n::t('Категория удалена: {name}. Слова остались.', ['name' => Categories::label($category)]));
         View::redirect('/entries/categories');
     }
 }

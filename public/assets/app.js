@@ -1,5 +1,18 @@
 'use strict';
 
+// Строки интерфейса на языке пользователя: сервер кладёт нужные переводы в
+// data-i18n на <body> (I18n::JS). Нет перевода — русский текст. {имя} —
+// подстановка.
+const I18N_STRINGS = JSON.parse(document.body.dataset.i18n || '{}');
+
+function t(text, params) {
+    let result = I18N_STRINGS[text] ?? text;
+    for (const [name, value] of Object.entries(params || {})) {
+        result = result.split('{' + name + '}').join(String(value));
+    }
+    return result;
+}
+
 document.documentElement.classList.add('js');
 
 /*
@@ -226,8 +239,8 @@ document.querySelectorAll('[data-category-picker]').forEach((picker) => {
     const search = document.createElement('input');
     search.type = 'search';
     search.className = 'category-search';
-    search.placeholder = 'Найти или создать: оружие / سلاح';
-    search.setAttribute('aria-label', 'Найти или создать категорию');
+    search.placeholder = t('Найти или создать: оружие / {example}', { example: String.fromCharCode(0x0633, 0x0644, 0x0627, 0x062D) });
+    search.setAttribute('aria-label', t('Найти или создать категорию'));
     search.autocomplete = 'off';
     const createButton = document.createElement('button');
     createButton.type = 'button';
@@ -268,7 +281,7 @@ document.querySelectorAll('[data-category-picker]').forEach((picker) => {
             }
         });
         pending.forEach((name, i) => {
-            chips.append(chip(name + ' (новая)', () => {
+            chips.append(chip(t('{name} (новая)', { name }), () => {
                 pending.splice(i, 1);
                 render();
             }));
@@ -298,7 +311,7 @@ document.querySelectorAll('[data-category-picker]').forEach((picker) => {
         });
         const raw = search.value.trim();
         createButton.hidden = raw === '' || exact || pending.some((p) => foldQuery(p) === q);
-        createButton.textContent = 'Создать «' + raw + '»';
+        createButton.textContent = t('Создать «{name}»', { name: raw });
     }
 
     search.addEventListener('input', filter);
@@ -469,8 +482,8 @@ document.querySelectorAll('[data-suggest-url]').forEach((box) => {
         showVariants(s.variants || []);
 
         say([
-            'Заполнено — проверь подсвеченные поля перед сохранением.',
-            s.other_meanings ? 'Другие значения: ' + s.other_meanings : '',
+            t('Заполнено — проверь подсвеченные поля перед сохранением.'),
+            s.other_meanings ? t('Другие значения: {list}', { list: s.other_meanings }) : '',
             ...(s.warnings || []),
         ], false);
     }
@@ -484,12 +497,12 @@ document.querySelectorAll('[data-suggest-url]').forEach((box) => {
         data.append('kind', kind ? kind.value : 'word');
 
         if (field('arabic').value.trim() === '' && field('translation_ru').value.trim() === '') {
-            say(['Введи слово по-арабски или перевод на русский.'], true);
+            say([t('Введи слово по-арабски или перевод на русский.')], true);
             return;
         }
 
         button.disabled = true;
-        say(['Спрашиваю Gemini… обычно несколько секунд, иногда до минуты.'], false);
+        say([t('Спрашиваю Gemini… обычно несколько секунд, иногда до минуты.')], false);
 
         try {
             const response = await fetch(box.dataset.suggestUrl, {
@@ -500,12 +513,12 @@ document.querySelectorAll('[data-suggest-url]').forEach((box) => {
             });
             const json = await response.json().catch(() => ({}));
             if (!response.ok || !json.suggestion) {
-                say([json.error || 'Не получилось (' + response.status + ').'], true);
+                say([json.error || t('Не получилось ({status}).', { status: response.status })], true);
                 return;
             }
             apply(json.suggestion);
         } catch (e) {
-            say(['Нет связи с сервером.'], true);
+            say([t('Нет связи с сервером.')], true);
         } finally {
             button.disabled = false;
         }
@@ -527,13 +540,13 @@ document.querySelectorAll('form[data-recorder]').forEach((form) => {
     const recordButton = document.createElement('button');
     recordButton.type = 'button';
     recordButton.className = 'button-secondary';
-    recordButton.textContent = '● Записать с микрофона';
+    recordButton.textContent = t('● Записать с микрофона');
     const preview = document.createElement('audio');
     preview.controls = true;
     preview.hidden = true;
     const saveButton = document.createElement('button');
     saveButton.type = 'button';
-    saveButton.textContent = 'Сохранить запись';
+    saveButton.textContent = t('Сохранить запись');
     saveButton.hidden = true;
     const status = document.createElement('span');
     status.className = 'hint';
@@ -554,7 +567,7 @@ document.querySelectorAll('form[data-recorder]').forEach((form) => {
         try {
             stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         } catch (e) {
-            status.textContent = 'Нет доступа к микрофону.';
+            status.textContent = t('Нет доступа к микрофону.');
             return;
         }
         const chunks = [];
@@ -569,14 +582,14 @@ document.querySelectorAll('form[data-recorder]').forEach((form) => {
             preview.src = URL.createObjectURL(blob);
             preview.hidden = false;
             saveButton.hidden = false;
-            recordButton.textContent = '● Записать заново';
+            recordButton.textContent = t('● Записать заново');
             recordButton.classList.remove('recording');
-            status.textContent = 'Послушай и сохрани.';
+            status.textContent = t('Послушай и сохрани.');
         });
         recorder.start();
-        recordButton.textContent = '■ Остановить';
+        recordButton.textContent = t('■ Остановить');
         recordButton.classList.add('recording');
-        status.textContent = 'Идёт запись…';
+        status.textContent = t('Идёт запись…');
     });
 
     saveButton.addEventListener('click', async () => {
@@ -588,7 +601,7 @@ document.querySelectorAll('form[data-recorder]').forEach((form) => {
         const ext = blob.type.includes('mp4') ? 'm4a' : (blob.type.includes('ogg') ? 'ogg' : 'webm');
         data.append('audio', blob, 'recording.' + ext);
         saveButton.disabled = true;
-        status.textContent = 'Сохраняю…';
+        status.textContent = t('Сохраняю…');
         try {
             const response = await fetch(form.action, {
                 method: 'POST',
@@ -602,9 +615,9 @@ document.querySelectorAll('form[data-recorder]').forEach((form) => {
                 window.location.reload();
                 return;
             }
-            status.textContent = json.error || 'Не сохранилось (' + response.status + ').';
+            status.textContent = json.error || t('Не сохранилось ({status}).', { status: response.status });
         } catch (e) {
-            status.textContent = 'Нет связи с сервером.';
+            status.textContent = t('Нет связи с сервером.');
         } finally {
             saveButton.disabled = false;
         }
@@ -650,7 +663,7 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
     const hint = practiceHint(form, () => loadNext());
 
     const showScore = (s) => {
-        score.textContent = s.total > 0 ? 'Верно ' + s.right + ' из ' + s.total : '';
+        score.textContent = s.total > 0 ? t('Верно {right} из {total}', s) : '';
     };
 
     const showError = (message) => {
@@ -674,7 +687,7 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
             label.textContent = translation ? translation.translation_ru : '';
             label.hidden = false;
         });
-        verdict.textContent = json.correct ? (json.hinted ? 'Верно, с подсказкой' : 'Верно!') : 'Неверно';
+        verdict.textContent = json.correct ? (json.hinted ? t('Верно, с подсказкой') : t('Верно!')) : t('Неверно');
         verdict.className = 'choice-verdict ' + (json.correct ? 'is-right' : 'is-wrong');
         answerLink.textContent = json.arabic;
         answerLink.href = json.entryUrl;
@@ -739,7 +752,7 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
                 window.location.reload();
             }
         } catch (e) {
-            showError('Нет связи с сервером.');
+            showError(t('Нет связи с сервером.'));
         } finally {
             busy = false;
             nextButton.disabled = false;
@@ -771,10 +784,10 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
                 retry = true;
                 return;
             }
-            showError(json.error || 'Не проверилось (' + response.status + ').');
+            showError(json.error || t('Не проверилось ({status}).', { status: response.status }));
             buttons().forEach((button) => { button.disabled = false; });
         } catch (e) {
-            showError('Нет связи с сервером.');
+            showError(t('Нет связи с сервером.'));
             buttons().forEach((button) => { button.disabled = false; });
         } finally {
             busy = false;
@@ -861,7 +874,7 @@ const ArabicKeyboard = (() => {
                 line.append(button);
             });
             if (i === rows.length - 1) {
-                line.append(key('пробел', () => insert(input, ' '), 'key-space'));
+                line.append(key(t('пробел'), () => insert(input, ' '), 'key-space'));
                 line.append(key('⌫', () => erase(input), 'key-erase'));
             }
             container.append(line);
@@ -917,7 +930,7 @@ document.querySelectorAll('[data-typing]').forEach((form) => {
     prompt.classList.add('hint-toggle');
     prompt.tabIndex = 0;
     prompt.setAttribute('role', 'button');
-    prompt.title = 'Показать слово по-арабски (подсказка)';
+    prompt.title = t('Показать слово по-арабски (подсказка)');
     const toggleHint = () => {
         if (!hintWord.hidden) {
             hintWord.hidden = true;
@@ -937,7 +950,7 @@ document.querySelectorAll('[data-typing]').forEach((form) => {
     });
 
     const showScore = (s) => {
-        score.textContent = s.total > 0 ? 'С первой попытки ' + s.right + ' из ' + s.total : '';
+        score.textContent = s.total > 0 ? t('С первой попытки {right} из {total}', s) : '';
     };
 
     const showLetters = (list) => {
@@ -965,7 +978,7 @@ document.querySelectorAll('[data-typing]').forEach((form) => {
         input.readOnly = true;
         actions.hidden = true;
         keyboard.hidden = true;
-        verdict.textContent = json.gaveUp ? 'Ответ' : (json.hinted ? 'Верно, с подсказкой' : 'Верно!');
+        verdict.textContent = json.gaveUp ? t('Ответ') : (json.hinted ? t('Верно, с подсказкой') : t('Верно!'));
         verdict.className = 'choice-verdict ' + (json.gaveUp ? 'is-wrong' : 'is-right');
         answerLink.textContent = json.arabic;
         answerLink.href = json.entryUrl;
@@ -1019,7 +1032,7 @@ document.querySelectorAll('[data-typing]').forEach((form) => {
             showScore(q.score);
             input.focus();
         } catch (e) {
-            showMessage('Нет связи с сервером.');
+            showMessage(t('Нет связи с сервером.'));
         } finally {
             busy = false;
             nextButton.disabled = false;
@@ -1057,10 +1070,10 @@ document.querySelectorAll('[data-typing]').forEach((form) => {
             } else if (json.stale) {
                 stale = true;
             } else {
-                showMessage(json.error || 'Не проверилось (' + response.status + ').');
+                showMessage(json.error || t('Не проверилось ({status}).', { status: response.status }));
             }
         } catch (e) {
-            showMessage('Нет связи с сервером.');
+            showMessage(t('Нет связи с сервером.'));
         } finally {
             busy = false;
             actions.querySelectorAll('button').forEach((b) => { b.disabled = false; });

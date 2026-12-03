@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Audio;
 
+use Arab\I18n;
 use PDO;
 
 /**
@@ -135,7 +136,7 @@ final class Recordings
         }
 
         if (filesize($uploadedFile) > self::MAX_UPLOAD_BYTES) {
-            throw new AudioException('Файл больше ' . (self::MAX_UPLOAD_BYTES >> 20) . ' МБ.');
+            throw new AudioException(I18n::t('Файл больше {mb} МБ.', ['mb' => self::MAX_UPLOAD_BYTES >> 20]));
         }
 
         $name = bin2hex(random_bytes(16));

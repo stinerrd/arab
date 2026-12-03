@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Http;
 
+use Arab\I18n;
 use Arab\Config;
 use Arab\Dictionary\EntryFilter;
 use Arab\Dictionary\EntryForm;
@@ -98,7 +99,7 @@ final class EntryController extends Controller
         $entry = $this->entries()->find($this->owner, $id) ?? View::error(404, 'Такого слова нет.');
         $this->entries()->delete($this->owner, $id);
 
-        Session::flash('Удалено: ' . $entry['arabic'] . ' — ' . $entry['translation_ru']);
+        Session::flash(I18n::t('Удалено: {ar} — {ru}', ['ar' => $entry['arabic'], 'ru' => $entry['translation_ru']]));
         View::redirect('/entries');
     }
 
@@ -137,7 +138,7 @@ final class EntryController extends Controller
         $this->translateCategoriesAfterResponse();
 
         $entry = $this->entries()->find($this->owner, $id);
-        Session::flash('Сохранено: ' . $form->values['arabic'] . ' — ' . $form->values['translation_ru']);
+        Session::flash(I18n::t('Сохранено: {ar} — {ru}', ['ar' => $form->values['arabic'], 'ru' => $form->values['translation_ru']]));
 
         if ($this->postString('next') === 'new') {
             $ids = array_column($entry['categories'] ?? [], 'id');
@@ -165,7 +166,7 @@ final class EntryController extends Controller
                     'transliteration' => is_string($variant['transliteration'] ?? null) ? $variant['transliteration'] : null,
                 ], time());
             } catch (DomainException $e) {
-                Session::flash('Вариант не добавлен: ' . $e->getMessage(), 'error');
+                Session::flash(I18n::t('Вариант не добавлен: {reason}', ['reason' => I18n::t($e->getMessage())]), 'error');
             }
         }
     }

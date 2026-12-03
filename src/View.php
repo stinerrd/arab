@@ -53,17 +53,21 @@ final class View
         echo self::capture($template, $vars);
     }
 
-    /** Русское множественное: 1 слово, 2 слова, 5 слов. */
+    /** Слово при числе на языке интерфейса (I18n::plural), экранировано. */
     public static function plural(int $n, string $one, string $few, string $many): string
     {
-        $mod10 = $n % 10;
-        $mod100 = $n % 100;
+        return self::e(I18n::plural($n, $one, $few, $many));
+    }
 
-        return match (true) {
-            $mod10 === 1 && $mod100 !== 11 => $one,
-            $mod10 >= 2 && $mod10 <= 4 && ($mod100 < 12 || $mod100 > 14) => $few,
-            default => $many,
-        };
+    /**
+     * Строка интерфейса на текущем языке, экранированная для HTML. Значения
+     * подстановок — тоже: в них бывает ввод пользователя.
+     *
+     * @param array<string, string|int> $params
+     */
+    public static function t(string $ru, array $params = []): string
+    {
+        return self::e(I18n::t($ru, $params));
     }
 
     public static function e(?string $value): string
@@ -106,8 +110,8 @@ final class View
     {
         http_response_code($code);
         echo self::capture('layout', [
-            'title' => 'Ошибка ' . $code,
-            'content' => self::capture('error', ['code' => $code, 'message' => $message]),
+            'title' => I18n::t('Ошибка {code}', ['code' => $code]),
+            'content' => self::capture('error', ['code' => $code, 'message' => I18n::t($message)]),
             'user' => null,
             'flash' => [],
         ]);
@@ -118,6 +122,10 @@ final class View
     /** @param array<string, mixed> $data */
     public static function json(array $data, int $code = 200): never
     {
+        // Сообщение об ошибке — на языке интерфейса, как и flash.
+        if (is_string($data['error'] ?? null)) {
+            $data['error'] = I18n::t($data['error']);
+        }
         http_response_code($code);
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Arab\Suggest;
 
+use Arab\I18n;
+
 /**
  * Gemini API (generateContent) с ответом по JSON-схеме.
  *
@@ -64,10 +66,10 @@ final class Gemini implements Model
         }
 
         throw new SuggestException(match (true) {
-            $lastStatus === 429 => 'Лимит запросов к Gemini исчерпан. Попробуй позже.',
-            $lastStatus >= 500, $lastStatus === 0 => 'Gemini сейчас перегружен или недоступен. Попробуй через минуту.',
-            $lastStatus === 400, $lastStatus === 403 => 'Gemini отклонил запрос — проверь ключ и модель (подробности в журнале).',
-            default => 'Gemini ответил ошибкой ' . $lastStatus . '.',
+            $lastStatus === 429 => I18n::t('Лимит запросов к Gemini исчерпан. Попробуй позже.'),
+            $lastStatus >= 500, $lastStatus === 0 => I18n::t('Gemini сейчас перегружен или недоступен. Попробуй через минуту.'),
+            $lastStatus === 400, $lastStatus === 403 => I18n::t('Gemini отклонил запрос — проверь ключ и модель (подробности в журнале).'),
+            default => I18n::t('Gemini ответил ошибкой {status}.', ['status' => $lastStatus]),
         });
     }
 

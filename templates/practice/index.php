@@ -3,25 +3,26 @@
  * @var int $words записей в словаре
  * @var int $minimum сколько нужно для упражнения с выбором
  */
+use Arab\View;
 ?>
 <div class="page-head">
-    <h1>Практика</h1>
+    <h1><?= View::t('Практика') ?></h1>
 </div>
 
 <ul class="exercises">
     <li>
         <a class="exercise" href="/practice/choice">
-            <strong>Выбери перевод</strong>
-            <span class="muted">Слово по-русски — найди его среди пяти арабских.</span>
+            <strong><?= View::t('Выбери перевод') ?></strong>
+            <span class="muted"><?= View::t('Слово по-русски — найди его среди пяти арабских.') ?></span>
         </a>
         <?php if ($words < $minimum): ?>
-            <p class="hint hint-warn">Нужно хотя бы <?= $minimum ?> разных слов в словаре, сейчас <?= $words ?>.</p>
+            <p class="hint hint-warn"><?= View::t('Нужно хотя бы {min} разных слов в словаре, сейчас {n}.', ['min' => $minimum, 'n' => $words]) ?></p>
         <?php endif; ?>
     </li>
     <li>
         <a class="exercise" href="/practice/typing">
-            <strong>Напиши по-арабски</strong>
-            <span class="muted">Слово по-русски — набери его на арабской клавиатуре. Ошибся — исправляй, пока не выйдет.</span>
+            <strong><?= View::t('Напиши по-арабски') ?></strong>
+            <span class="muted"><?= View::t('Слово по-русски — набери его на арабской клавиатуре. Ошибся — исправляй, пока не выйдет.') ?></span>
         </a>
     </li>
 </ul>

@@ -10,22 +10,22 @@
 use Arab\View;
 ?>
 <div class="page-head">
-    <h1>Выбери перевод</h1>
-    <a href="/practice">← Практика</a>
+    <h1><?= View::t('Выбери перевод') ?></h1>
+    <a href="/practice"><?= View::t('← Практика') ?></a>
 </div>
 
 <?php if ($question === null): ?>
-    <p class="empty">В словаре меньше <?= $minimum ?> разных слов — не из чего выбирать. <a href="/entries/new">Добавить слово</a></p>
+    <p class="empty"><?= View::t('В словаре меньше {n} разных слов — не из чего выбирать.', ['n' => $minimum]) ?> <a href="/entries/new"><?= View::t('Добавить слово') ?></a></p>
 <?php else: ?>
     <form class="choice" method="post" action="/practice/choice" data-choice>
         <?= View::csrf() ?>
         <input type="hidden" name="token" value="<?= View::e($question['token']) ?>" data-choice-token>
 
-        <p class="choice-score muted" data-choice-score><?= $question['score']['total'] > 0 ? 'Верно ' . $question['score']['right'] . ' из ' . $question['score']['total'] : '' ?></p>
+        <p class="choice-score muted" data-choice-score><?= $question['score']['total'] > 0 ? View::t('Верно {right} из {total}', $question['score']) : '' ?></p>
 
         <p class="choice-prompt">
             <span data-choice-prompt><?= View::e($question['prompt']) ?></span>
-            <button type="button" class="speak" data-hint-speak data-hint-url="/practice/choice/hint" aria-label="Послушать слово — подсказка" title="Послушать слово (подсказка)">🔊</button>
+            <button type="button" class="speak" data-hint-speak data-hint-url="/practice/choice/hint" aria-label="<?= View::t('Послушать слово — подсказка') ?>" title="<?= View::t('Послушать слово (подсказка)') ?>">🔊</button>
         </p>
         <p class="choice-prompt-de muted" data-choice-prompt-de lang="de"<?= $question['translation_de'] === null ? ' hidden' : '' ?>><?= View::e($question['translation_de'] ?? '') ?></p>
 
@@ -43,10 +43,10 @@ use Arab\View;
             <p class="choice-verdict" data-choice-verdict></p>
             <p>
                 <a class="ar ar-inline" lang="ar" dir="rtl" data-choice-answer href="#"></a>
-                <button type="button" class="speak" data-choice-speak data-lang="ar" aria-label="Озвучить" title="Озвучить">🔊</button>
+                <button type="button" class="speak" data-choice-speak data-lang="ar" aria-label="<?= View::t('Озвучить') ?>" title="<?= View::t('Озвучить') ?>">🔊</button>
                 <span class="translit" data-choice-translit></span>
             </p>
-            <button type="button" data-choice-next>Дальше →</button>
+            <button type="button" data-choice-next><?= View::t('Дальше →') ?></button>
         </div>
     </form>
 <?php endif; ?>

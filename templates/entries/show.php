@@ -9,6 +9,7 @@
  */
 use Arab\ArabicText;
 use Arab\Dictionary\Grammar;
+use Arab\I18n;
 use Arab\View;
 
 $variantsByDialect = [];
@@ -19,9 +20,9 @@ foreach ($entry['variants'] as $variant) {
 $firstRecording = static fn(string $key): ?int => isset($recordings[$key][0]) ? (int) $recordings[$key][0]['id'] : null;
 
 $grammar = array_filter([
-    $entry['part_of_speech'] !== null ? Grammar::PARTS_OF_SPEECH[$entry['part_of_speech']] ?? null : null,
-    $entry['gender'] !== null ? Grammar::GENDERS[$entry['gender']] ?? null : null,
-    $entry['kind'] === 'phrase' ? 'фраза' : null,
+    $entry['part_of_speech'] !== null ? I18n::t(Grammar::PARTS_OF_SPEECH[$entry['part_of_speech']] ?? '') : null,
+    $entry['gender'] !== null ? I18n::t(Grammar::GENDERS[$entry['gender']] ?? '') : null,
+    $entry['kind'] === 'phrase' ? I18n::t('фраза') : null,
 ]);
 ?>
 <article class="entry">
@@ -31,18 +32,18 @@ $grammar = array_filter([
     </div>
 
     <?php if ($firstRecording('arabic') === null && !isset($ttsKeys['|' . $entry['arabic']]) && isset($ttsFailed['|' . $entry['arabic']])): ?>
-        <p class="hint">Синтез этого слова не прошёл самопроверку — 🔊 читает его голосом браузера.</p>
+        <p class="hint"><?= View::t('Синтез этого слова не прошёл самопроверку — 🔊 читает его голосом браузера.') ?></p>
     <?php endif; ?>
 
     <?php if (!ArabicText::hasHarakat($entry['arabic'])): ?>
-        <p class="hint hint-warn">Без огласовок: озвучка угадывает чтение и может ошибиться. <a href="/entries/<?= (int) $entry['id'] ?>/edit">Добавить огласовки</a></p>
+        <p class="hint hint-warn"><?= View::t('Без огласовок: озвучка угадывает чтение и может ошибиться.') ?> <a href="/entries/<?= (int) $entry['id'] ?>/edit"><?= View::t('Добавить огласовки') ?></a></p>
     <?php endif; ?>
 
     <?php if ($entry['transliteration'] !== null): ?>
         <p class="translit"><?= View::e($entry['transliteration']) ?></p>
     <?php endif; ?>
 
-    <p class="translation"><?= View::e($entry['translation_ru']) ?></p>
+    <p class="translation" dir="auto"><?= View::e($entry['translation_ru']) ?></p>
     <?php if ($entry['translation_de'] !== null): ?>
         <p class="translation translation-de" lang="de"><?= View::e($entry['translation_de']) ?></p>
     <?php endif; ?>
@@ -50,17 +51,17 @@ $grammar = array_filter([
     <?php if ($grammar !== [] || $entry['root'] !== null || $entry['plural'] !== null): ?>
         <dl class="grammar">
             <?php if ($grammar !== []): ?>
-                <dt>Грамматика</dt>
+                <dt><?= View::t('Грамматика') ?></dt>
                 <dd><?= View::e(implode(', ', $grammar)) ?></dd>
             <?php endif; ?>
             <?php if ($entry['root'] !== null): ?>
-                <dt>Корень</dt>
+                <dt><?= View::t('Корень') ?></dt>
                 <dd>
-                    <a class="ar-inline" lang="ar" dir="rtl" href="<?= View::e(View::url('/entries', ['root' => $entry['root']])) ?>" title="Все слова от этого корня"><?= View::e(implode(' ', mb_str_split($entry['root']))) ?></a>
+                    <a class="ar-inline" lang="ar" dir="rtl" href="<?= View::e(View::url('/entries', ['root' => $entry['root']])) ?>" title="<?= View::t('Все слова от этого корня') ?>"><?= View::e(implode(' ', mb_str_split($entry['root']))) ?></a>
                 </dd>
             <?php endif; ?>
             <?php if ($entry['plural'] !== null): ?>
-                <dt>Мн. число</dt>
+                <dt><?= View::t('Мн. число') ?></dt>
                 <dd>
                     <span class="ar-inline" lang="ar" dir="rtl"><?= View::e($entry['plural']) ?></span>
                     <?php View::partial('partials/speak', ['text' => $entry['plural'], 'lang' => null, 'recording' => $firstRecording('plural'), 'tts' => $ttsKeys['|' . $entry['plural']] ?? null, 'ttsFailed' => isset($ttsFailed['|' . $entry['plural']])]); ?>
@@ -76,10 +77,10 @@ $grammar = array_filter([
     <?php endif; ?>
 
     <div class="actions">
-        <a class="button" href="/entries/<?= (int) $entry['id'] ?>/edit">Править</a>
-        <form method="post" action="/entries/<?= (int) $entry['id'] ?>/delete" data-confirm="Удалить «<?= View::e($entry['arabic']) ?>» вместе с вариантами и историей повторений?">
+        <a class="button" href="/entries/<?= (int) $entry['id'] ?>/edit"><?= View::t('Править') ?></a>
+        <form method="post" action="/entries/<?= (int) $entry['id'] ?>/delete" data-confirm="<?= View::t('Удалить «{w}» вместе с вариантами и историей повторений?', ['w' => $entry['arabic']]) ?>">
             <?= View::csrf() ?>
-            <button type="submit" class="button-danger">Удалить</button>
+            <button type="submit" class="button-danger"><?= View::t('Удалить') ?></button>
         </form>
     </div>
 </article>
@@ -87,14 +88,14 @@ $grammar = array_filter([
 <?php View::partial('entries/recordings', ['entry' => $entry, 'recordings' => $recordings, 'sources' => $sources]); ?>
 
 <section class="variants" id="variants">
-    <h2>Диалекты</h2>
+    <h2><?= View::t('Диалекты') ?></h2>
 
     <?php if ($variantsByDialect === []): ?>
-        <p class="muted">Вариантов пока нет.</p>
+        <p class="muted"><?= View::t('Вариантов пока нет.') ?></p>
     <?php endif; ?>
 
     <?php foreach ($variantsByDialect as $dialectName => $variants): ?>
-        <h3><?= View::e($dialectName) ?></h3>
+        <h3><?= View::t($dialectName) ?></h3>
         <ul class="variant-list">
             <?php foreach ($variants as $variant): ?>
                 <li>
@@ -107,10 +108,10 @@ $grammar = array_filter([
                         <span class="muted">— <?= View::e($variant['note']) ?></span>
                     <?php endif; ?>
                     <span class="row-actions">
-                        <a href="/variants/<?= (int) $variant['id'] ?>/edit">изменить</a>
-                        <form method="post" action="/variants/<?= (int) $variant['id'] ?>/delete" data-confirm="Удалить вариант «<?= View::e($variant['arabic']) ?>»?">
+                        <a href="/variants/<?= (int) $variant['id'] ?>/edit"><?= View::t('изменить') ?></a>
+                        <form method="post" action="/variants/<?= (int) $variant['id'] ?>/delete" data-confirm="<?= View::t('Удалить вариант «{w}»?', ['w' => $variant['arabic']]) ?>">
                             <?= View::csrf() ?>
-                            <button type="submit" class="link-button">удалить</button>
+                            <button type="submit" class="link-button"><?= View::t('удалить') ?></button>
                         </form>
                     </span>
                 </li>
@@ -119,12 +120,12 @@ $grammar = array_filter([
     <?php endforeach; ?>
 
     <details class="variant-add">
-        <summary>Добавить вариант</summary>
+        <summary><?= View::t('Добавить вариант') ?></summary>
         <?php View::partial('variants/fields', [
             'action' => '/entries/' . (int) $entry['id'] . '/variants',
             'variant' => null,
             'dialects' => $dialects,
-            'submit' => 'Добавить',
+            'submit' => I18n::t('Добавить'),
         ]); ?>
     </details>
 </section>

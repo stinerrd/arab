@@ -8,6 +8,7 @@
  */
 use Arab\Dictionary\EntryFilter;
 use Arab\Dictionary\Grammar;
+use Arab\I18n;
 use Arab\View;
 
 $barClass = static function (int $value, int $max): string {
@@ -15,37 +16,37 @@ $barClass = static function (int $value, int $max): string {
 
     return 'bar-w-' . max($value > 0 ? 5 : 0, $percent);
 };
-$posLabel = static fn(string $pos): string => $pos === EntryFilter::POS_NONE ? 'не указана' : (Grammar::PARTS_OF_SPEECH[$pos] ?? $pos);
+$posLabel = static fn(string $pos): string => $pos === EntryFilter::POS_NONE ? I18n::t('не указана') : I18n::t(Grammar::PARTS_OF_SPEECH[$pos] ?? $pos);
 $maxPos = $stats['partsOfSpeech'] === [] ? 0 : max($stats['partsOfSpeech']);
-$entries = static fn(int $n): string => View::plural($n, 'запись', 'записи', 'записей');
+$entries = static fn(int $n): string => I18n::plural($n, 'запись', 'записи', 'записей');
 ?>
 <div class="page-head">
-    <h1>Обзор</h1>
+    <h1><?= View::t('Обзор') ?></h1>
 </div>
 
 <?php if ($stats['total'] === 0): ?>
-    <p class="empty">Словарь пуст. <a href="/entries/new">Добавь первое слово</a>.</p>
+    <p class="empty"><?= View::t('Словарь пуст.') ?> <a href="/entries/new"><?= View::t('Добавь первое слово') ?></a>.</p>
 <?php else: ?>
     <div class="tiles">
         <a class="tile" href="/entries">
             <span class="tile-value"><?= $stats['total'] ?></span>
-            <span class="tile-label">в словаре</span>
-            <span class="tile-note muted"><?= $stats['words'] ?> <?= View::plural($stats['words'], 'слово', 'слова', 'слов') ?>, <?= $stats['phrases'] ?> <?= View::plural($stats['phrases'], 'фраза', 'фразы', 'фраз') ?></span>
+            <span class="tile-label"><?= View::t('в словаре') ?></span>
+            <span class="tile-note muted"><?= View::t('{words} {wordsLabel}, {phrases} {phrasesLabel}', ['words' => $stats['words'], 'wordsLabel' => I18n::plural($stats['words'], 'слово', 'слова', 'слов'), 'phrases' => $stats['phrases'], 'phrasesLabel' => I18n::plural($stats['phrases'], 'фраза', 'фразы', 'фраз')]) ?></span>
         </a>
         <div class="tile">
             <span class="tile-value"><?= $stats['lastWeek'] ?></span>
-            <span class="tile-label">новых за 7 дней</span>
+            <span class="tile-label"><?= View::t('новых за 7 дней') ?></span>
         </div>
         <a class="tile" href="/entries/categories">
             <span class="tile-value"><?= $stats['categories'] ?></span>
             <span class="tile-label"><?= View::plural($stats['categories'], 'категория', 'категории', 'категорий') ?></span>
             <?php if ($stats['uncategorized'] > 0): ?>
-                <span class="tile-note muted"><?= $stats['uncategorized'] ?> без категории</span>
+                <span class="tile-note muted"><?= View::t('{n} без категории', ['n' => $stats['uncategorized']]) ?></span>
             <?php endif; ?>
         </a>
     </div>
 
-    <h2>Части речи</h2>
+    <h2><?= View::t('Части речи') ?></h2>
     <ul class="bars">
         <?php foreach ($stats['partsOfSpeech'] as $pos => $count): ?>
             <li>
@@ -58,20 +59,20 @@ $entries = static fn(int $n): string => View::plural($n, 'запись', 'зап
         <?php endforeach; ?>
     </ul>
 
-    <h2>Звук</h2>
+    <h2><?= View::t('Звук') ?></h2>
     <ul class="facts">
-        <li><strong><?= $stats['audio']['native'] ?></strong> — запись носителя</li>
-        <li><strong><?= $stats['audio']['synthesized'] ?></strong> — синтез на сервере</li>
+        <li><strong><?= $stats['audio']['native'] ?></strong> — <?= View::t('запись носителя') ?></li>
+        <li><strong><?= $stats['audio']['synthesized'] ?></strong> — <?= View::t('синтез на сервере') ?></li>
         <li class="<?= $stats['audio']['missing'] > 0 ? 'fact-warn' : '' ?>">
             <?php if ($stats['audio']['missing'] > 0): ?>
-                <a href="<?= View::e(View::url('/entries', ['audio' => EntryFilter::AUDIO_NONE])) ?>"><strong><?= $stats['audio']['missing'] ?></strong> — без звукового файла</a>, 🔊 читает голосом браузера<?php if ($stats['audio']['failed'] > 0): ?>; из них <?= $stats['audio']['failed'] ?> не прошли самопроверку синтеза<?php endif; ?>
+                <a href="<?= View::e(View::url('/entries', ['audio' => EntryFilter::AUDIO_NONE])) ?>"><strong><?= $stats['audio']['missing'] ?></strong> — <?= View::t('без звукового файла') ?></a>, <?= View::t('🔊 читает голосом браузера') ?><?php if ($stats['audio']['failed'] > 0): ?>; <?= View::t('из них {n} не прошли самопроверку синтеза', ['n' => $stats['audio']['failed']]) ?><?php endif; ?>
             <?php else: ?>
-                <strong>0</strong> — без звукового файла
+                <strong>0</strong> — <?= View::t('без звукового файла') ?>
             <?php endif; ?>
         </li>
     </ul>
 
     <?php if ($stats['withoutHarakat'] > 0): ?>
-        <p class="hint">Без огласовок: <?= $stats['withoutHarakat'] ?> <?= $entries($stats['withoutHarakat']) ?> — озвучка у них угадывает чтение.</p>
+        <p class="hint"><?= View::t('Без огласовок: {n} {label} — озвучка у них угадывает чтение.', ['n' => $stats['withoutHarakat'], 'label' => $entries($stats['withoutHarakat'])]) ?></p>
     <?php endif; ?>
 <?php endif; ?>

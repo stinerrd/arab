@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Suggest;
 
+use Arab\I18n;
 use Arab\ArabicText;
 use Arab\Dictionary\Grammar;
 use Arab\Text;
@@ -68,10 +69,10 @@ final class Suggester
             } elseif ($suggestedArabic === null || ArabicText::plain($suggestedArabic) !== ArabicText::plain($arabic)) {
                 $finalArabic = $arabic;
                 if ($suggestedArabic !== null) {
-                    $warnings[] = 'Gemini предложил другое написание (' . $suggestedArabic . ') — оставлено как введено, огласовки не добавлены.';
+                    $warnings[] = I18n::t('Gemini предложил другое написание ({ar}) — оставлено как введено, огласовки не добавлены.', ['ar' => $suggestedArabic]);
                 }
             } elseif (!ArabicText::hasHarakat($suggestedArabic)) {
-                $warnings[] = 'Gemini не расставил огласовки.';
+                $warnings[] = I18n::t('Gemini не расставил огласовки.');
             }
         } elseif ($finalArabic === null) {
             throw new SuggestException('Gemini не нашёл арабского слова для этого перевода.');

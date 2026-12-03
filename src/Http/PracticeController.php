@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Http;
 
+use Arab\I18n;
 use Arab\Practice\Choice;
 use Arab\Practice\Queue;
 use Arab\Session;
@@ -34,7 +35,7 @@ final class PracticeController extends Controller
 
         if ($this->wantsJson()) {
             $question === null
-                ? View::json(['error' => 'В словаре меньше ' . Choice::OPTIONS . ' разных слов — не из чего выбирать.'], 409)
+                ? View::json(['error' => I18n::t('В словаре меньше {n} разных слов — не из чего выбирать.', ['n' => Choice::OPTIONS])], 409)
                 : View::json(['question' => $question]);
         }
 
@@ -86,7 +87,9 @@ final class PracticeController extends Controller
 
         if (!$this->wantsJson()) {
             Session::flash(
-                ($correct ? 'Верно: ' : 'Неверно. Правильно: ') . $target['arabic'] . ' — ' . $target['translation_ru'],
+                $correct
+                    ? I18n::t('Верно: {ar} — {ru}', ['ar' => $target['arabic'], 'ru' => $target['translation_ru']])
+                    : I18n::t('Неверно. Правильно: {ar} — {ru}', ['ar' => $target['arabic'], 'ru' => $target['translation_ru']]),
                 $correct ? 'ok' : 'error',
             );
             View::redirect('/practice/choice');

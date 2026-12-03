@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Dictionary;
 
+use Arab\I18n;
 use Arab\ArabicText;
 use Arab\Text;
 use DomainException;
@@ -219,7 +220,7 @@ final class Categories
 
         foreach ([$nameRu, $nameAr] as $name) {
             if ($name !== null && mb_strlen($name) > EntryForm::MAX_CATEGORY_NAME) {
-                throw new DomainException('Имя категории не длиннее ' . EntryForm::MAX_CATEGORY_NAME . ' символов.');
+                throw new DomainException(I18n::t('Имя категории не длиннее {n} символов.', ['n' => EntryForm::MAX_CATEGORY_NAME]));
             }
         }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Http;
 
+use Arab\I18n;
 use Arab\Practice\Queue;
 use Arab\Practice\Typing;
 use Arab\Session;
@@ -124,7 +125,9 @@ final class TypingController extends Controller
     {
         if (!$this->wantsJson()) {
             Session::flash(
-                ($gaveUp ? 'Ответ: ' : 'Верно: ') . $target['arabic'] . ' — ' . $target['translation_ru'],
+                $gaveUp
+                    ? I18n::t('Ответ: {ar} — {ru}', ['ar' => $target['arabic'], 'ru' => $target['translation_ru']])
+                    : I18n::t('Верно: {ar} — {ru}', ['ar' => $target['arabic'], 'ru' => $target['translation_ru']]),
                 $gaveUp ? 'error' : 'ok',
             );
             View::redirect('/practice/typing');

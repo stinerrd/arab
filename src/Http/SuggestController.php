@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Http;
 
+use Arab\I18n;
 use Arab\Config;
 use Arab\Suggest\Gemini;
 use Arab\Suggest\Quota;
@@ -18,7 +19,7 @@ final class SuggestController extends Controller
         $key = Config::geminiApiKey() ?? View::json(['error' => 'Автозаполнение не настроено.'], 503);
 
         if (!(new Quota($this->pdo))->take($this->owner, Config::suggestDailyLimit(), date('Y-m-d'))) {
-            View::json(['error' => 'Лимит автозаполнений на сегодня исчерпан (' . Config::suggestDailyLimit() . ').'], 429);
+            View::json(['error' => I18n::t('Лимит автозаполнений на сегодня исчерпан ({n}).', ['n' => Config::suggestDailyLimit()])], 429);
         }
 
         $kind = $this->postString('kind') === 'phrase' ? 'phrase' : 'word';

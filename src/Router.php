@@ -9,6 +9,7 @@ use Arab\Http\EntryController;
 use Arab\Http\HomeController;
 use Arab\Http\PracticeController;
 use Arab\Http\RecordingController;
+use Arab\Http\SettingsController;
 use Arab\Http\SuggestController;
 use Arab\Http\TypingController;
 use Arab\Http\VariantController;
@@ -60,6 +61,8 @@ final class Router
             ['POST', '#^/practice/typing/hint$#', TypingController::class, 'hint'],
 
             ['POST', '#^/api/suggest$#', SuggestController::class, 'suggest'],
+
+            ['POST', '#^/settings/language$#', SettingsController::class, 'language'],
         ];
     }
 
@@ -91,6 +94,7 @@ final class Router
 
         // Проверка до разбора маршрутов, чтобы её нельзя было забыть в новом.
         $user = Auth::requireUser();
+        I18n::load(Db::pdo(), $user);
 
         if ($method === 'POST' && !Auth::checkCsrf((string) ($_POST['_csrf'] ?? ''))) {
             if (str_starts_with($path, '/api/')) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Audio;
 
+use Arab\I18n;
 use RuntimeException;
 
 /**
@@ -86,7 +87,7 @@ final class Ffmpeg
 
             throw new AudioException($duration === null
                 ? 'Не удалось определить длительность записи.'
-                : 'Запись длиннее ' . self::MAX_SECONDS . ' секунд — для слова или фразы это слишком много.');
+                : I18n::t('Запись длиннее {n} секунд — для слова или фразы это слишком много.', ['n' => self::MAX_SECONDS]));
         }
 
         return $duration;

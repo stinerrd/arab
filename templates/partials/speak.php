@@ -8,6 +8,7 @@
  * @var string|null $tts ключ кэша синтеза — если записи носителя нет
  * @var bool|null $ttsFailed синтез не прошёл самопроверку (уточняет подсказку)
  */
+use Arab\I18n;
 use Arab\View;
 ?>
 <?php
@@ -17,10 +18,10 @@ $audioUrl = $recordingId !== null ? '/audio/recordings/' . (int) $recordingId : 
 $missing = $audioUrl === null;
 $class = $recordingId !== null ? ' speak-native' : ($missing ? ' speak-missing' : '');
 $title = match (true) {
-    $recordingId !== null => 'Запись носителя',
-    $missing && ($ttsFailed ?? false) => 'Нет звукового файла: синтез не прошёл проверку — голос браузера',
-    $missing => 'Нет звукового файла — голос браузера',
-    default => 'Озвучить',
+    $recordingId !== null => I18n::t('Запись носителя'),
+    $missing && ($ttsFailed ?? false) => I18n::t('Нет звукового файла: синтез не прошёл проверку — голос браузера'),
+    $missing => I18n::t('Нет звукового файла — голос браузера'),
+    default => I18n::t('Озвучить'),
 };
 ?>
 <button type="button" class="speak<?= $class ?>" data-speak="<?= View::e($text) ?>" data-lang="<?= View::e($lang ?? 'ar') ?>"<?= $audioUrl !== null ? ' data-audio="' . View::e($audioUrl) . '"' : '' ?> aria-label="<?= View::e($title) ?>" title="<?= View::e($title) ?>">🔊</button>
