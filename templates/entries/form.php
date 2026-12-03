@@ -109,6 +109,14 @@ $error = static function (string $field) use ($errors): string {
         <?= $error('transliteration') ?>
     </label>
 
+    <label>
+        <?= View::t('Транскрипция русского') ?>
+        <input type="text" name="transliteration_ru" lang="ru-Latn" dir="ltr" maxlength="300" value="<?= View::e($v['transliteration_ru']) ?>"
+               placeholder="yábloko" autocomplete="off">
+        <?= $error('transliteration_ru') ?>
+        <span class="hint"><?= View::t('Латиницей, с ударением: яблоко → yábloko.') ?></span>
+    </label>
+
     <fieldset class="category-picker" data-category-picker>
         <legend><?= View::t('Категории') ?></legend>
         <div class="category-options">

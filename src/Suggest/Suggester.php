@@ -7,6 +7,7 @@ namespace Arab\Suggest;
 use Arab\I18n;
 use Arab\ArabicText;
 use Arab\Dictionary\Grammar;
+use Arab\Dictionary\TransliterationRu;
 use Arab\Text;
 
 /**
@@ -93,6 +94,7 @@ final class Suggester
             'arabic' => $finalArabic,
             'transliteration' => self::text($raw['transliteration'] ?? null, 300),
             'translation_ru' => $russian ?? self::text($raw['translation_ru'] ?? null, 500),
+            'transliteration_ru' => TransliterationRu::clean($raw['transliteration_ru'] ?? null),
             'translation_de' => self::text($raw['translation_de'] ?? null, 500),
             'kind' => $kind,
             'root' => $root === null ? null : implode(' ', mb_str_split($root)),
@@ -110,7 +112,10 @@ final class Suggester
 
     private static function system(): string
     {
-        return <<<'TXT'
+        return self::SYSTEM . "\n- transliteration_ru: the Russian translation_ru exactly as returned (the given Russian, if any), as a\n  " . str_replace("\n", "\n  ", TransliterationRu::FORMAT) . "\n";
+    }
+
+    private const SYSTEM = <<<'TXT'
             You are an Arabic lexicographer helping a Russian-speaking learner of Modern Standard Arabic (MSA) fill one card of a personal dictionary. Return exactly one card as JSON.
 
             Input: an Arabic word or phrase, a Russian translation, or both.
@@ -129,7 +134,6 @@ final class Suggester
             - variants: how the word is commonly said in each listed dialect, Arabic script as pronounced with diacritics, plus transliteration. Leave a dialect out if it is the same as MSA or if you are not sure. Never invent.
             - note: one short Russian sentence only if genuinely useful (irregularity, usage); otherwise null.
             TXT;
-    }
 
     /**
      * @param list<array<string, mixed>> $categories
@@ -173,6 +177,7 @@ final class Suggester
                 'arabic' => $string,
                 'transliteration' => $string,
                 'translation_ru' => $string,
+                'transliteration_ru' => $nullable,
                 'translation_de' => $nullable,
                 'kind' => $enum(array_keys(Grammar::KINDS), false),
                 'root' => $nullable,

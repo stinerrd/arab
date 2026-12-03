@@ -14,7 +14,7 @@ use PDO;
 final class Entries
 {
     private const FIELDS = [
-        'kind', 'arabic', 'arabic_plain', 'transliteration', 'translation_ru',
+        'kind', 'arabic', 'arabic_plain', 'transliteration', 'transliteration_ru', 'translation_ru',
         'translation_de', 'note', 'root', 'plural', 'part_of_speech', 'gender',
     ];
 
@@ -179,6 +179,46 @@ final class Entries
 
             return true;
         });
+    }
+
+    /**
+     * Записи без транскрипции русского — для дозаполнения моделью.
+     *
+     * @param list<int>|null $ids только эти; null — все
+     * @return list<array{id: int, translation_ru: string}>
+     */
+    public function missingTransliterationRu(?array $ids = null): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $sql = 'SELECT id, translation_ru FROM entry WHERE transliteration_ru IS NULL';
+        if ($ids !== null) {
+            $sql .= ' AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
+        }
+        $st = $this->pdo->prepare($sql . ' ORDER BY id');
+        $st->execute($ids ?? []);
+
+        return array_map(static fn(array $r): array => ['id' => (int) $r['id'], 'translation_ru' => (string) $r['translation_ru']], $st->fetchAll());
+    }
+
+    /**
+     * Транскрипция от модели: пишется, только если её всё ещё нет (человек
+     * мог успеть ввести свою), и пересчитывает search_text.
+     */
+    public function fillTransliterationRu(int $id, string $value): bool
+    {
+        $st = $this->pdo->prepare('UPDATE entry SET transliteration_ru = ? WHERE id = ? AND transliteration_ru IS NULL');
+        $st->execute([$value, $id]);
+
+        if ($st->rowCount() === 0) {
+            return false;
+        }
+
+        $this->refreshSearch($id);
+
+        return true;
     }
 
     /** Карточки, история, варианты и связи с категориями уходят каскадом. */

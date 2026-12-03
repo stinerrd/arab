@@ -141,6 +141,40 @@ final class DictionaryTest extends TestCase
         self::assertSame(1, $this->search('kitab')['total']);
     }
 
+    public function testRussianTransliterationIsSavedAndSearchableWithoutStress(): void
+    {
+        $id = $this->add(['arabic' => 'تُفَّاحَة', 'translation_ru' => 'яблоко', 'transliteration_ru' => 'yábloko']);
+
+        self::assertSame('yábloko', $this->entries->find($id)['transliteration_ru']);
+        self::assertSame(1, $this->search('yabloko')['total']);
+        self::assertSame(1, $this->search('YÁBLOKO')['total']);
+    }
+
+    public function testFillTransliterationRuOnlyWhereMissingAndRefreshesSearch(): void
+    {
+        $apple = $this->add(['arabic' => 'تُفَّاحَة', 'translation_ru' => 'яблоко']);
+        $knife = $this->add(['arabic' => 'سِكِّين', 'translation_ru' => 'нож', 'transliteration_ru' => 'nozh']);
+
+        self::assertSame([['id' => $apple, 'translation_ru' => 'яблоко']], $this->entries->missingTransliterationRu());
+        self::assertSame([], $this->entries->missingTransliterationRu([$knife]));
+        self::assertSame([], $this->entries->missingTransliterationRu([]));
+
+        self::assertTrue($this->entries->fillTransliterationRu($apple, 'yábloko'));
+        self::assertFalse($this->entries->fillTransliterationRu($knife, 'nózh'));
+        self::assertSame('nozh', $this->entries->find($knife)['transliteration_ru']);
+        self::assertSame(1, $this->search('yabloko')['total']);
+    }
+
+    public function testCategoryChipShowsOneNameInInterfaceLanguage(): void
+    {
+        $both = ['name_ru' => 'еда', 'name_ar' => 'الطَّعَام'];
+
+        self::assertSame('الطَّعَام', Categories::localLabel($both, 'ar'));
+        self::assertSame('еда', Categories::localLabel($both, 'ru'));
+        self::assertSame('еда', Categories::localLabel(['name_ru' => 'еда', 'name_ar' => null], 'ar'));
+        self::assertSame('الطَّعَام', Categories::localLabel(['name_ru' => null, 'name_ar' => 'الطَّعَام'], 'ru'));
+    }
+
     public function testSearchTreatsPercentLiterally(): void
     {
         $this->add(['arabic' => 'كتاب', 'translation_ru' => 'книга']);

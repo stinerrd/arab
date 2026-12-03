@@ -59,6 +59,9 @@ $grammar = array_filter([
         <?= View::e($entry['translation_ru']) ?>
         <?php View::partial('partials/speak', ['text' => $entry['translation_ru'], 'lang' => 'ru', 'recording' => $firstRecording('translation'), 'tts' => $ttsKeys[$ruRef] ?? null, 'ttsFailed' => isset($ttsFailed[$ruRef]), 'markMissing' => !$markAr]); ?>
     </p>
+    <?php if ($entry['transliteration_ru'] !== null): ?>
+        <p class="translit" lang="ru-Latn" dir="ltr"><?= View::e($entry['transliteration_ru']) ?></p>
+    <?php endif; ?>
     <?php if ($entry['translation_de'] !== null): ?>
         <p class="translation translation-de" lang="de"><?= View::e($entry['translation_de']) ?></p>
     <?php endif; ?>

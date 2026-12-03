@@ -466,6 +466,7 @@ document.querySelectorAll('[data-suggest-url]').forEach((box) => {
 
         fillIfEmpty('translation_ru', s.translation_ru);
         fillIfEmpty('transliteration', s.transliteration);
+        fillIfEmpty('transliteration_ru', s.transliteration_ru);
 
         let grammar = false;
         grammar = fillIfEmpty('root', s.root) || grammar;

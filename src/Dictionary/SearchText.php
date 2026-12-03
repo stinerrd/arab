@@ -24,6 +24,7 @@ final class SearchText
             Text::key($entry['translation_ru'] ?? null),
             Text::key($entry['translation_de'] ?? null),
             Text::key($entry['transliteration'] ?? null),
+            TransliterationRu::plain($entry['transliteration_ru'] ?? null),
             ArabicText::plain($entry['arabic'] ?? null),
             ArabicText::plain($entry['plural'] ?? null),
         ];

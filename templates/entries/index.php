@@ -85,23 +85,24 @@ $pages = max(1, (int) ceil($total / EntryFilter::PAGE_SIZE));
 <?php else: ?>
     <ul class="entries">
         <?php foreach ($entries as $entry): ?>
-            <li class="entry-row">
+            <?php
+            $ruRef = TtsCache::ref((string) $entry['translation_ru'], null, TtsCache::RU);
+            $translit = $studyLang === 'ru' ? $entry['transliteration_ru'] : $entry['transliteration'];
+            ?>
+            <li class="entry-row" dir="ltr">
+                <div class="entry-ru">
+                    <?php View::partial('partials/speak', ['text' => $entry['translation_ru'], 'lang' => 'ru', 'recording' => $ruRecordingIds[(int) $entry['id']] ?? null, 'tts' => $ttsKeys[$ruRef] ?? null, 'ttsFailed' => isset($ttsFailed[$ruRef]), 'markMissing' => $studyLang === 'ru']); ?>
+                    <a class="entry-translation" lang="ru" dir="auto" href="/entries/<?= (int) $entry['id'] ?>"><?= View::e($entry['translation_ru']) ?></a>
+                </div>
+                <div class="entry-translit translit" lang="<?= $studyLang === 'ru' ? 'ru-Latn' : 'ar-Latn' ?>"><?= View::e($translit) ?></div>
                 <div class="entry-ar">
                     <a class="ar" lang="ar" dir="rtl" href="/entries/<?= (int) $entry['id'] ?>"><?= View::e($entry['arabic']) ?></a>
                     <?php View::partial('partials/speak', ['text' => $entry['arabic'], 'lang' => null, 'recording' => $recordingIds[(int) $entry['id']] ?? null, 'tts' => $ttsKeys['|' . $entry['arabic']] ?? null, 'ttsFailed' => isset($ttsFailed['|' . $entry['arabic']]), 'markMissing' => $studyLang === 'ar']); ?>
                 </div>
-                <div class="entry-main">
-                    <a class="entry-translation" dir="auto" href="/entries/<?= (int) $entry['id'] ?>"><?= View::e($entry['translation_ru']) ?></a>
-                    <?php $ruRef = TtsCache::ref((string) $entry['translation_ru'], null, TtsCache::RU); ?>
-                    <?php View::partial('partials/speak', ['text' => $entry['translation_ru'], 'lang' => 'ru', 'recording' => $ruRecordingIds[(int) $entry['id']] ?? null, 'tts' => $ttsKeys[$ruRef] ?? null, 'ttsFailed' => isset($ttsFailed[$ruRef]), 'markMissing' => $studyLang === 'ru']); ?>
-                    <?php if ($entry['transliteration'] !== null): ?>
-                        <span class="translit"><?= View::e($entry['transliteration']) ?></span>
-                    <?php endif; ?>
-                    <div class="entry-meta">
-                        <?php if ($entry['kind'] === 'phrase'): ?><span class="badge"><?= View::t('фраза') ?></span><?php endif; ?>
-                        <?php if (!ArabicText::hasHarakat($entry['arabic'])): ?><span class="badge badge-warn" title="<?= View::t('Без огласовок озвучка может прочитать слово неверно') ?>"><?= View::t('без огласовок') ?></span><?php endif; ?>
-                        <?php View::partial('partials/category-chips', ['categories' => $entry['categories']]); ?>
-                    </div>
+                <div class="entry-meta">
+                    <?php if ($entry['kind'] === 'phrase'): ?><span class="badge"><?= View::t('фраза') ?></span><?php endif; ?>
+                    <?php if (!ArabicText::hasHarakat($entry['arabic'])): ?><span class="badge badge-warn" title="<?= View::t('Без огласовок озвучка может прочитать слово неверно') ?>"><?= View::t('без огласовок') ?></span><?php endif; ?>
+                    <?php View::partial('partials/category-chips', ['categories' => $entry['categories']]); ?>
                 </div>
             </li>
         <?php endforeach; ?>

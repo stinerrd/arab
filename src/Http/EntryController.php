@@ -147,6 +147,7 @@ final class EntryController extends Controller
         $this->addSuggestedVariants($id);
         $this->synthesizeAfterResponse($id);
         $this->translateCategoriesAfterResponse();
+        $this->transliterateRussianAfterResponse($id);
 
         $entry = $this->entries()->find($id);
         Session::flash(I18n::t('Сохранено: {ar} — {ru}', ['ar' => $form->values['arabic'], 'ru' => $form->values['translation_ru']]));

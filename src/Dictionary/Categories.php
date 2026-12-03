@@ -203,6 +203,21 @@ final class Categories
     }
 
     /**
+     * Одно имя — на языке интерфейса ($lang = I18n::lang()): ar — арабское,
+     * иначе русское; нет его — другое. Для чипов в списке и карточке слова;
+     * обе формы (label) — там, где имена правят и выбирают.
+     *
+     * @param array<string, mixed> $category
+     */
+    public static function localLabel(array $category, string $lang): string
+    {
+        $ru = $category['name_ru'] ?? null;
+        $ar = $category['name_ar'] ?? null;
+
+        return (string) ($lang === 'ar' ? ($ar ?? $ru) : ($ru ?? $ar));
+    }
+
+    /**
      * @return array{?string, ?string}
      * @throws DomainException с текстом для пользователя
      */

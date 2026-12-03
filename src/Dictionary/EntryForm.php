@@ -17,6 +17,7 @@ final class EntryForm
     private const MAX = [
         'arabic' => 300,
         'transliteration' => 300,
+        'transliteration_ru' => TransliterationRu::MAX,
         'translation_ru' => 500,
         'translation_de' => 500,
         'plural' => 300,
@@ -93,6 +94,7 @@ final class EntryForm
             'arabic' => $arabic,
             'arabic_plain' => $arabic === null ? null : ArabicText::plain($arabic),
             'transliteration' => Text::nullable($post['transliteration'] ?? null),
+            'transliteration_ru' => Text::nullable($post['transliteration_ru'] ?? null),
             'translation_ru' => $translationRu,
             'translation_de' => Text::nullable($post['translation_de'] ?? null),
             'note' => Text::multiline($post['note'] ?? null),
@@ -132,7 +134,7 @@ final class EntryForm
     public static function fromEntry(array $entry): self
     {
         $values = [];
-        foreach (['kind', 'arabic', 'arabic_plain', 'transliteration', 'translation_ru', 'translation_de', 'note', 'root', 'plural', 'part_of_speech', 'gender'] as $field) {
+        foreach (['kind', 'arabic', 'arabic_plain', 'transliteration', 'transliteration_ru', 'translation_ru', 'translation_de', 'note', 'root', 'plural', 'part_of_speech', 'gender'] as $field) {
             $values[$field] = $entry[$field] ?? null;
         }
 

@@ -16,6 +16,7 @@ use Arab\Dictionary\Variants;
 use Arab\Suggest\CategoryTranslator;
 use Arab\Suggest\Gemini;
 use Arab\Suggest\Quota;
+use Arab\Suggest\RussianTransliterator;
 use Arab\Suggest\SuggestException;
 use PDO;
 
@@ -197,6 +198,36 @@ abstract class Controller
                 $this->translateCategories();
             } catch (\Throwable $e) {
                 error_log('arab: перевод категорий после сохранения: ' . $e->getMessage());
+            }
+        });
+    }
+
+    /**
+     * Транскрипция русского перевода, если человек её не ввёл, — после
+     * ответа браузеру, из того же дневного лимита, что автозаполнение.
+     */
+    protected function transliterateRussianAfterResponse(int $entryId): void
+    {
+        $key = Config::geminiApiKey();
+        if ($key === null || $this->entries()->missingTransliterationRu([$entryId]) === []) {
+            return;
+        }
+
+        register_shutdown_function(function () use ($key, $entryId): void {
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
+            if (function_exists('fastcgi_finish_request')) {
+                fastcgi_finish_request();
+            }
+            ignore_user_abort(true);
+
+            try {
+                if ((new Quota($this->pdo))->take($this->userId, Config::suggestDailyLimit(), date('Y-m-d'))) {
+                    (new RussianTransliterator(new Gemini($key, Config::geminiModels())))->fill($this->entries(), [$entryId]);
+                }
+            } catch (\Throwable $e) {
+                error_log('arab: транскрипция русского после сохранения: ' . $e->getMessage());
             }
         });
     }

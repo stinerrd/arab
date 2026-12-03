@@ -53,6 +53,18 @@ final class SuggesterTest extends TestCase
         self::assertStringContainsString('Холодное оружие', $model->prompt);
     }
 
+    public function testRussianTransliterationIsKeptOnlyInLatinWithStress(): void
+    {
+        $ok = $this->suggest($this->model(['arabic' => 'تُفَّاحَة', 'translation_ru' => 'яблоко', 'transliteration_ru' => 'ya' . mb_chr(0x0301) . 'bloko']), null, 'яблоко');
+        $cyrillic = $this->suggest($this->model(['arabic' => 'تُفَّاحَة', 'translation_ru' => 'яблоко', 'transliteration_ru' => 'я́блоко']), null, 'яблоко');
+        $missing = $this->suggest($this->model(['arabic' => 'تُفَّاحَة', 'translation_ru' => 'яблоко']), null, 'яблоко');
+
+        self::assertSame('yábloko', $ok['transliteration_ru']);
+        self::assertNull($cyrillic['transliteration_ru']);
+        self::assertNull($missing['transliteration_ru']);
+        self::assertArrayHasKey('transliteration_ru', Suggester::schema([])['properties']);
+    }
+
     public function testHarakatAreAddedToSameLetters(): void
     {
         $s = $this->suggest($this->model(['arabic' => 'كِتَاب', 'translation_ru' => 'книга']), 'كتاب', null);
