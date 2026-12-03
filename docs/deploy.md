@@ -102,13 +102,19 @@ mysql -u arab -p arab < ~/arab-data/backup/before-….sql
 
 1. На сервере: база и учётка (шаг 3 первого запуска), `arab` в
    `MYSQL_BACKUP_DATABASES`, `ARAB_DB_USER`/`ARAB_DB_PASSWORD` в `.env`.
-2. Push в `main`. `deploy.sh` после миграций видит `arab.sqlite` без метки
-   `.migrated-to-mysql` и запускает `bin/sqlite-to-mysql.php`: одна
-   транзакция, каждая таблица сверяется построчно с SQLite, при расхождении
-   или непустой базе — откат и красный деплой. После успеха пишет метку,
-   повторно не запускается.
-3. `drepp.de`: `git pull` с новой `backup/services-backup.sh` — она больше не
-   ищет `arab.sqlite` и копирует только `audio/native`.
+2. Push в `main`, затем **на сервере `./deploy.sh --no-pull`**. Деплой из
+   Actions выполняет ещё старое тело `deploy.sh` (`git pull` подменяет файл,
+   а новое работает со следующего запуска): он применяет схему MySQL, но
+   переноса не знает — сайт открывается на пустой базе. Второй запуск видит
+   `arab.sqlite` без метки `.migrated-to-mysql` и запускает
+   `bin/sqlite-to-mysql.php`: одна транзакция, каждая таблица сверяется
+   построчно с SQLite, при расхождении или непустой базе — откат и красный
+   деплой. После успеха пишет метку, повторно не запускается.
+   Так и было 2026-12-03: схема в 08:19, перенос вторым запуском в 08:29
+   (18 слов, 15 категорий, 41 синтез), между ними словарь выглядел пустым.
+3. `drepp.de`: `git pull` и `sudo install -m 755 backup/services-backup.sh
+   /usr/local/bin/services-backup.sh` — systemd запускает установленную копию.
+   Новая больше не ищет `arab.sqlite` и копирует только `audio/native`.
 
 Проверить заранее, на копии боевой базы: `cp` снимка в `var/data/` и
 `bin/sqlite-to-mysql.php /data/arab.sqlite --dry-run` на локальном стеке.
