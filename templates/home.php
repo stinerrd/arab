@@ -6,6 +6,7 @@
  *
  * @var array{total: int, words: int, phrases: int, partsOfSpeech: array<string, int>, withoutHarakat: int, lastWeek: int, categories: int, uncategorized: int, audio: array{native: int, synthesized: int, missing: int, failed: int}} $stats
  */
+use Arab\Auth;
 use Arab\Dictionary\EntryFilter;
 use Arab\Dictionary\Grammar;
 use Arab\I18n;
@@ -23,6 +24,7 @@ $entries = static fn(int $n): string => I18n::plural($n, 'запись', 'зап
 <div class="page-head">
     <h1><?= View::t('Обзор') ?></h1>
 </div>
+<p class="signed-in"><?= View::t('Вы вошли как {name}', ['name' => (string) Auth::user()]) ?> · <a href="/logout"><?= View::t('Выйти') ?></a></p>
 
 <?php if ($stats['total'] === 0): ?>
     <p class="empty"><?= View::t('Словарь пуст.') ?> <a href="/entries/new"><?= View::t('Добавь первое слово') ?></a>.</p>

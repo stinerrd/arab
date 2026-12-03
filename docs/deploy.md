@@ -116,8 +116,8 @@ mysql -u arab -p arab < ~/arab-data/backup/before-….sql
    /usr/local/bin/services-backup.sh` — systemd запускает установленную копию.
    Новая больше не ищет `arab.sqlite` и копирует только `audio/native`.
 
-Проверить заранее, на копии боевой базы: `cp` снимка в `var/data/` и
-`bin/sqlite-to-mysql.php /data/arab.sqlite --dry-run` на локальном стеке.
+Скрипт переноса и шаг 8b удалены после переезда (миграция 003 убрала
+таблицу `setting`, в которую он писал); найти — в git, коммит b16274d.
 
 **Откат переезда.** `arab.sqlite` не трогается (открыт только на чтение):
 `git checkout <sha до переезда> && ./deploy.sh --no-pull`. Всё, что внесено

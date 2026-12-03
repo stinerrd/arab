@@ -102,14 +102,18 @@ final class Router
 
         // Проверка до разбора маршрутов, чтобы её нельзя было забыть в новом.
         $user = Auth::requireUser();
-        I18n::load(Db::pdo(), $user);
 
         // Учётка Authelia общая на все сервисы drepp.de: пускаем только тех,
-        // кто есть в таблице user.
-        if ((new Users(Db::pdo()))->findByName($user) === null) {
+        // кто есть в таблице user. Своего языка у незнакомца нет —
+        // страница отказа по-русски.
+        $account = (new Users(Db::pdo()))->findByName($user);
+
+        if ($account === null) {
             error_log('arab: вход без учётной записи: ' . $user);
             View::unknownUser($user);
         }
+
+        I18n::load(Db::pdo(), $account['id']);
 
         if ($method === 'POST' && !Auth::checkCsrf((string) ($_POST['_csrf'] ?? ''))) {
             if (str_starts_with($path, '/api/')) {
@@ -136,7 +140,7 @@ final class Router
                 static fn(string $v): int|string => ctype_digit($v) && strlen($v) < 19 ? (int) $v : $v,
                 array_slice($m, 1),
             );
-            (new $controller($user, Db::pdo()))->$action(...$args);
+            (new $controller($user, Db::pdo(), $account['id']))->$action(...$args);
 
             return;
         }

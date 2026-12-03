@@ -89,9 +89,6 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "  mkdir -p ${ARAB_DATA_DIR} (chmod 700)"
   echo "  ${DC[*]} up -d --build"
   echo "  ${DC[*]} exec -T php php /app/bin/migrate.php"
-  if [ -f "$ARAB_DATA_DIR/arab.sqlite" ] && [ ! -f "$ARAB_DATA_DIR/.migrated-to-mysql" ]; then
-    echo "  ${DC[*]} exec -T php php /app/bin/sqlite-to-mysql.php /data/arab.sqlite (переезд словаря)"
-  fi
   exit 0
 fi
 
@@ -125,16 +122,6 @@ done
 
 echo "Step 8: миграции..."
 "${DC[@]}" exec -T php php /app/bin/migrate.php
-
-# Первый деплой на MySQL переносит словарь из SQLite сам: перенос идёт одной
-# транзакцией со сверкой каждой строки и отказывается писать в непустую базу.
-# Метка — чтобы не пытаться снова; arab.sqlite остаётся как путь назад
-# (docs/deploy.md, «Откат переезда на MySQL»).
-if [ -f "$ARAB_DATA_DIR/arab.sqlite" ] && [ ! -f "$ARAB_DATA_DIR/.migrated-to-mysql" ]; then
-  echo "Step 8b: переезд словаря из SQLite в MySQL..."
-  "${DC[@]}" exec -T php php /app/bin/sqlite-to-mysql.php /data/arab.sqlite
-  date -u +%Y-%m-%dT%H:%M:%SZ > "$ARAB_DATA_DIR/.migrated-to-mysql"
-fi
 
 echo "Step 8a: ночные задачи в crontab..."
 # Добавляются по метке, существующие строки не трогаются. Проверка длины —

@@ -26,9 +26,14 @@ abstract class Controller
     private ?Recordings $recordings = null;
     private ?TtsCache $tts = null;
 
+    /**
+     * $owner — имя (Remote-User), им помечены записи словаря; $userId —
+     * user.id того же пользователя, по нему настройки.
+     */
     public function __construct(
         protected readonly string $owner,
         protected readonly PDO $pdo,
+        protected readonly int $userId,
     ) {
     }
 
@@ -132,7 +137,7 @@ abstract class Controller
         $key = Config::geminiApiKey();
         $missing = $this->categories()->missingArabic($this->owner, $ids);
 
-        if ($key === null || $missing === [] || !(new Quota($this->pdo))->take($this->owner, Config::suggestDailyLimit(), date('Y-m-d'))) {
+        if ($key === null || $missing === [] || !(new Quota($this->pdo))->take($this->userId, Config::suggestDailyLimit(), date('Y-m-d'))) {
             return 0;
         }
 

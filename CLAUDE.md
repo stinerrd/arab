@@ -44,9 +44,6 @@ docker compose exec php php vendor/bin/phpunit --filter AuthTest
 # С автозаполнением: ключ Gemini из pass в контейнер (в файлы не пишется)
 ARAB_GEMINI_API_KEY="$(pass show dimi/gemini-api-key | head -n1)" docker compose up -d php
 
-# Перенос словаря из SQLite (одноразово, при переезде 2026-12; сам делает deploy.sh)
-docker compose exec php php bin/sqlite-to-mysql.php /data/arab.sqlite --dry-run
-
 # Звук: досинтезировать словарь, убрать файлы без ссылок
 docker compose exec php php bin/tts-prefill.php --dry-run   # --limit N, --retry-failed
 docker compose exec php php bin/audio-gc.php --dry-run
@@ -172,7 +169,7 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
   части пользователей — по группам Authelia (`Auth::inGroup`, см. «Доступ»).
 - Только онлайн. Офлайн-режим (PWA) и синхронизация — не в v1.
 - Язык интерфейса — русский или арабский, переключатель 🌐 в меню
-  (`I18n`, хранится в `setting` `ui_lang`). Арабский — с `dir="rtl"`,
+  (`I18n`, хранится в `user_setting` `ui_lang` — у каждого пользователя свой). Арабский — с `dir="rtl"`,
   поэтому в CSS только логические свойства (`inset-inline-end`,
   `padding-inline-start`, `text-align: end`), не `left`/`right`.
 
@@ -220,8 +217,9 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
   копию в `ARAB_DATA_DIR/backup/` (строки — hex-литералами). Разрушительные
   изменения (пересоздать таблицу без переноса данных) запрещены: словарь
   собирается вручную месяцами.
-- `db/sqlite/` — старые миграции SQLite, только для истории и для
-  `bin/sqlite-to-mysql.php`. Не применяются и не правятся.
+- `db/sqlite/` — старые миграции SQLite, только для истории. Перенос данных
+  делал `bin/sqlite-to-mysql.php` (2026-12-03, удалён после миграции 003 —
+  в git, коммит b16274d).
 
 ### Как менять схему
 
@@ -281,7 +279,11 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
   (миграция `002`). Новый пользователь — строка здесь (новой миграцией) и
   учётка в Authelia с группой `arab`; одного без другого мало. `owner` у
   записей пока строка с тем же именем, не `user.id`.
-- `setting` — `(owner, name) → value` в JSON: новая настройка без миграции.
+- `user_setting` — `(user_id, name) → value` в JSON: новая настройка без
+  миграции (`Arab\UserSettings`). Сейчас `ui_lang` и `suggest_quota`.
+  Удаление пользователя каскадом уносит его настройки. Заменила `setting`
+  по имени-строке (миграция `003`). Контроллер знает и имя (`$this->owner`,
+  для записей словаря), и `$this->userId` (для настроек).
 - Удаление `entry` каскадом удаляет карточки, историю, варианты и связи с
   категориями; сами категории остаются.
 
@@ -360,7 +362,7 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
   `gemini-3.5-flash,gemini-3.5-flash-lite`: при 429/5xx или таймауте (25 с)
   берётся следующая, у последней одна повторная попытка; всё вместе — не
   дольше 50 с (nginx ждёт PHP 60 с). Лимит в день —
-  `ARAB_SUGGEST_DAILY_LIMIT` (`Arab\Suggest\Quota`, хранится в `setting`).
+  `ARAB_SUGGEST_DAILY_LIMIT` (`Arab\Suggest\Quota`, хранится в `user_setting`, счётчик под `FOR UPDATE`).
 - Замер 2026-12-02, платный уровень, «нож» и «лук»: `gemini-3.5-flash` ≈ 7 с
   и находит другие значения (лук → قَوْس); `gemini-3.5-flash-lite` ≈ 1 с, но
   без них; `gemini-4-hydrogen` ≈ 15 с, подробнее всех; `gemini-3.8-flash` ≈
@@ -449,7 +451,9 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
 - После входа `Router` ищет имя в таблице `user` (`Users::findByName`) до
   любого маршрута: нет — 403 со страницей «Нет доступа» и ссылкой `/logout`
   (выход Authelia, войти под другим именем). Без входа — редирект на
-  `login.drepp.de`, как раньше. `/health` — мимо обоих.
+  `login.drepp.de`, как раньше. `/health` — мимо обоих. Кто вошёл, видно
+  на главной («Вы вошли как …») и последним пунктом меню; оба ведут на
+  `/logout`.
 - Сравнение имён — `utf8mb4_bin`, то есть с учётом регистра, но PAD SPACE:
   пробелы в конце не различаются (`Auth::resolve` их и так обрезает).
 - Сайт целиком открывает Authelia: группы `arab` и `admins`

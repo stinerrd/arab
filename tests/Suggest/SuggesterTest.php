@@ -172,11 +172,11 @@ final class SuggesterTest extends TestCase
     {
         $quota = new Quota(Database::migrated());
 
-        self::assertTrue($quota->take('dimi', 2, '2026-12-02'));
-        self::assertTrue($quota->take('dimi', 2, '2026-12-02'));
-        self::assertFalse($quota->take('dimi', 2, '2026-12-02'));
-        self::assertTrue($quota->take('other', 2, '2026-12-02'));
-        self::assertTrue($quota->take('dimi', 2, '2026-12-03'));
+        self::assertTrue($quota->take(1, 2, '2026-12-02'));
+        self::assertTrue($quota->take(1, 2, '2026-12-02'));
+        self::assertFalse($quota->take(1, 2, '2026-12-02'));
+        self::assertTrue($quota->take(2, 2, '2026-12-02'));
+        self::assertTrue($quota->take(1, 2, '2026-12-03'));
     }
 
     /** @return array<string, mixed> */

@@ -18,7 +18,7 @@ final class SuggestController extends Controller
     {
         $key = Config::geminiApiKey() ?? View::json(['error' => 'Автозаполнение не настроено.'], 503);
 
-        if (!(new Quota($this->pdo))->take($this->owner, Config::suggestDailyLimit(), date('Y-m-d'))) {
+        if (!(new Quota($this->pdo))->take($this->userId, Config::suggestDailyLimit(), date('Y-m-d'))) {
             View::json(['error' => I18n::t('Лимит автозаполнений на сегодня исчерпан ({n}).', ['n' => Config::suggestDailyLimit()])], 429);
         }
 

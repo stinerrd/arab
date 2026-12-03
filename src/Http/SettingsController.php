@@ -12,7 +12,7 @@ final class SettingsController extends Controller
     /** Язык интерфейса — и назад, на ту же страницу. */
     public function language(): void
     {
-        I18n::save($this->pdo, $this->owner, (string) $this->postString('lang'));
+        I18n::save($this->pdo, $this->userId, (string) $this->postString('lang'));
 
         // Только свой адрес: «//evil» и «https://…» — открытый редирект.
         $back = (string) $this->postString('back');

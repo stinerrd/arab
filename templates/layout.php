@@ -60,6 +60,7 @@ $otherLang = I18n::lang() === 'ar' ? 'ru' : 'ar';
                     <input type="hidden" name="back" value="<?= View::e((string) ($_SERVER['REQUEST_URI'] ?? '/')) ?>">
                     <button type="submit" lang="<?= $otherLang ?>"><span class="menu-item-icon" aria-hidden="true">🌐</span><?= View::e(I18n::name($otherLang)) ?></button>
                 </form>
+                <a class="menu-user" href="/logout"><span class="menu-item-icon" aria-hidden="true">👤</span><span dir="auto"><?= View::e($user) ?></span> — <?= View::t('Выйти') ?></a>
             </nav>
         </details>
     <?php endif; ?>

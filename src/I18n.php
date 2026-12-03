@@ -18,7 +18,7 @@ use PDO;
  * относится). Целостность сторожит I18nTest: у каждой строки шаблона и
  * app.js есть перевод, подстановки совпадают, огласовки не потерялись.
  *
- * Язык хранится в setting (ui_lang) — один на все устройства.
+ * Язык хранится в user_setting (ui_lang) — один на все устройства.
  */
 final class I18n
 {
@@ -92,22 +92,17 @@ final class I18n
         return self::$lang === 'ar';
     }
 
-    public static function load(PDO $pdo, string $owner): void
+    public static function load(PDO $pdo, int $userId): void
     {
-        $st = $pdo->prepare('SELECT value FROM setting WHERE owner = ? AND name = ?');
-        $st->execute([$owner, self::SETTING]);
-        $value = json_decode((string) $st->fetchColumn(), true);
+        $value = (new UserSettings($pdo))->get($userId, self::SETTING);
 
         self::setLang(is_string($value) ? $value : 'ru');
     }
 
-    public static function save(PDO $pdo, string $owner, string $lang): void
+    public static function save(PDO $pdo, int $userId, string $lang): void
     {
         self::setLang($lang);
-        $pdo->prepare(
-            'INSERT INTO setting (owner, name, value) VALUES (?, ?, ?) AS new
-             ON DUPLICATE KEY UPDATE value = new.value'
-        )->execute([$owner, self::SETTING, json_encode(self::$lang)]);
+        (new UserSettings($pdo))->set($userId, self::SETTING, self::$lang);
     }
 
     /**
