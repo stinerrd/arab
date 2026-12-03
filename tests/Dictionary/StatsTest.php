@@ -31,7 +31,7 @@ final class StatsTest extends TestCase
 
     private function cacheTts(string $text, string $model, ?string $style = null): void
     {
-        $this->pdo->prepare("INSERT INTO tts_cache (key, text, style, model, path, bytes, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, 1, 1, 1)")
+        $this->pdo->prepare("INSERT INTO tts_cache (hash, text, style, model, path, bytes, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, 1, 1, 1)")
             ->execute([hash('sha256', $model . $text . $style), $text, $style, $model, 'tts/' . bin2hex(random_bytes(4))]);
     }
 
@@ -54,7 +54,7 @@ final class StatsTest extends TestCase
         $this->cacheTts('قَلَم', 'tts-a');
         $this->cacheTts('كتب', 'tts-b');              // другая модель — кнопка её не играет
         $this->cacheTts('مَرْحَبًا بِكَ', 'tts-a', 'egy'); // диалектный стиль — не звук слова
-        $this->pdo->exec("INSERT INTO tts_failure (key, text, reason, failed_at) VALUES ('k', 'كتب', 'x', 1)");
+        $this->pdo->exec("INSERT INTO tts_failure (hash, text, reason, failed_at) VALUES ('k', 'كتب', 'x', 1)");
 
         $s = (new Stats($this->pdo, 'tts-a'))->summary('dimi', 1000 + 21 * 86400);
 

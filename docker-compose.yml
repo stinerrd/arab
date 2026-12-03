@@ -2,8 +2,10 @@
 #
 #   docker compose up -d --build
 #   docker compose exec php php bin/migrate.php
+#   docker compose exec php php vendor/bin/phpunit
 #
-# База — var/data/arab.sqlite в рабочей копии (var/ в .gitignore).
+# MySQL 8.0 — сервис db, как MySQL на хосте drepp.de. Его файлы — var/mysql,
+# звук — var/data/audio (var/ в .gitignore): данные лежат вне контейнеров.
 # Вход в обход Authelia — ARAB_DEV_USER из .env.
 
 services:
@@ -19,7 +21,14 @@ services:
     # миграций не создаёт базу от root, которую php-fpm потом не сможет писать.
     user: "${ARAB_UID:-1000}:${ARAB_GID:-1000}"
     environment:
-      ARAB_DB_PATH: /data/arab.sqlite
+      ARAB_DB_DSN: "mysql:host=db;dbname=arab;charset=utf8mb4"
+      ARAB_DB_USER: arab
+      ARAB_DB_PASSWORD: ${ARAB_DB_PASSWORD:?set ARAB_DB_PASSWORD in .env}
+      # Тесты создают свои базы arab_test* (права — docker/mysql-init).
+      ARAB_TEST_DB_DSN: "mysql:host=db;charset=utf8mb4"
+      ARAB_TEST_DB_USER: arab
+      ARAB_TEST_DB_PASSWORD: ${ARAB_DB_PASSWORD}
+      ARAB_DATA_DIR: /data
       ARAB_BASE_URL: "http://localhost:8490"
       ARAB_TRUSTED_PROXIES: ""
       ARAB_DEV_USER: ${ARAB_DEV_USER:-}
@@ -32,6 +41,31 @@ services:
     volumes:
       - .:/app
       - ./var/data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [arab]
+
+  db:
+    image: mysql:8.0
+    container_name: arab_db
+    restart: unless-stopped
+    # Под uid владельца: var/mysql принадлежит ему, а не 999 из образа.
+    user: "${ARAB_UID:-1000}:${ARAB_GID:-1000}"
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin"]
+    environment:
+      MYSQL_DATABASE: arab
+      MYSQL_USER: arab
+      MYSQL_PASSWORD: ${ARAB_DB_PASSWORD:?set ARAB_DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${ARAB_DB_ROOT_PASSWORD:?set ARAB_DB_ROOT_PASSWORD in .env}
+    volumes:
+      - ./var/mysql:/var/lib/mysql
+      - ./docker/mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
     networks: [arab]
 
   nginx:

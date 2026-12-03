@@ -71,4 +71,32 @@ final class AuthTest extends TestCase
 
         self::assertSame('dimi', Auth::resolve($server, [self::TRAEFIK], 'dev'));
     }
+
+    public function testGroupsFromTrustedProxyAreSplitByComma(): void
+    {
+        $server = ['ARAB_PROXY_ADDR' => self::TRAEFIK, 'HTTP_REMOTE_GROUPS' => 'arab, admins'];
+
+        self::assertSame(['arab', 'admins'], Auth::resolveGroups($server, [self::TRAEFIK], []));
+    }
+
+    public function testGroupsFromUnknownAddressAreIgnored(): void
+    {
+        $server = ['ARAB_PROXY_ADDR' => '172.18.0.9', 'HTTP_REMOTE_GROUPS' => 'admins'];
+
+        self::assertSame([], Auth::resolveGroups($server, [self::TRAEFIK], []));
+    }
+
+    public function testGroupsHeaderIsIgnoredWithoutProxyList(): void
+    {
+        $server = ['REMOTE_ADDR' => self::TRAEFIK, 'HTTP_REMOTE_GROUPS' => 'admins'];
+
+        self::assertSame(['arab'], Auth::resolveGroups($server, [], ['arab']));
+    }
+
+    public function testMissingGroupsHeaderMeansNoGroups(): void
+    {
+        $server = ['ARAB_PROXY_ADDR' => self::TRAEFIK];
+
+        self::assertSame([], Auth::resolveGroups($server, [self::TRAEFIK], ['admins']));
+    }
 }

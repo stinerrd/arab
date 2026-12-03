@@ -37,8 +37,8 @@ final class Quota
             }
 
             $this->pdo->prepare(
-                'INSERT INTO setting (owner, name, value) VALUES (?, ?, ?)
-                 ON CONFLICT (owner, name) DO UPDATE SET value = excluded.value'
+                'INSERT INTO setting (owner, name, value) VALUES (?, ?, ?) AS new
+                 ON DUPLICATE KEY UPDATE value = new.value'
             )->execute([$owner, self::NAME, json_encode(['date' => $today, 'count' => $count + 1])]);
 
             $this->pdo->commit();

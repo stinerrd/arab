@@ -74,7 +74,7 @@ final class TtsCache
     /** @return array<string, mixed>|null */
     public function find(string $key): ?array
     {
-        $st = $this->pdo->prepare('SELECT * FROM tts_cache WHERE key = ?');
+        $st = $this->pdo->prepare('SELECT * FROM tts_cache WHERE hash = ?');
         $st->execute([$key]);
         $row = $st->fetch();
 
@@ -88,7 +88,7 @@ final class TtsCache
 
     public function touch(string $key, int $now): void
     {
-        $this->pdo->prepare('UPDATE tts_cache SET last_used_at = ? WHERE key = ? AND last_used_at < ?')
+        $this->pdo->prepare('UPDATE tts_cache SET last_used_at = ? WHERE hash = ? AND last_used_at < ?')
             ->execute([$now, $key, $now - 86400]);
     }
 
@@ -147,11 +147,11 @@ final class TtsCache
             $duration = $this->ffmpeg->toMp3($wavFile, $absolute);
 
             $this->pdo->prepare(
-                'INSERT INTO tts_cache (key, text, style, model, path, bytes, duration_ms, transcript, created_at, last_used_at)
+                'INSERT INTO tts_cache (hash, text, style, model, path, bytes, duration_ms, transcript, created_at, last_used_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                 ON CONFLICT (key) DO NOTHING'
+                 ON DUPLICATE KEY UPDATE hash = hash'
             )->execute([$key, $text, $style, $this->model, $relative, (int) filesize($absolute), $duration, mb_substr($heard, 0, 500), $now, $now]);
-            $this->pdo->prepare('DELETE FROM tts_failure WHERE key = ?')->execute([$key]);
+            $this->pdo->prepare('DELETE FROM tts_failure WHERE hash = ?')->execute([$key]);
         } catch (AudioException $e) {
             error_log('arab: tts «' . $text . '»: ' . $e->getMessage());
 
@@ -171,12 +171,13 @@ final class TtsCache
     public function textsForEntry(string $owner, int $entryId): array
     {
         $st = $this->pdo->prepare(
-            "SELECT arabic AS text, NULL AS style FROM entry WHERE owner = :o AND id = :id
-             UNION ALL SELECT plural, NULL FROM entry WHERE owner = :o AND id = :id AND plural IS NOT NULL
-             UNION ALL SELECT v.arabic, d.code FROM entry_variant v JOIN entry e ON e.id = v.entry_id
-                        JOIN dialect d ON d.id = v.dialect_id WHERE e.owner = :o AND e.id = :id"
+            'SELECT arabic AS text, NULL AS style, 0 AS part, 0 AS n FROM entry WHERE owner = ? AND id = ?
+             UNION ALL SELECT plural, NULL, 1, 0 FROM entry WHERE owner = ? AND id = ? AND plural IS NOT NULL
+             UNION ALL SELECT v.arabic, d.code, 2, v.id FROM entry_variant v JOIN entry e ON e.id = v.entry_id
+                        JOIN dialect d ON d.id = v.dialect_id WHERE e.owner = ? AND e.id = ?
+             ORDER BY part, n'
         );
-        $st->execute(['o' => $owner, 'id' => $entryId]);
+        $st->execute([$owner, $entryId, $owner, $entryId, $owner, $entryId]);
 
         return array_map(static fn(array $r): array => [(string) $r['text'], $r['style']], $st->fetchAll());
     }
@@ -196,11 +197,11 @@ final class TtsCache
 
         $failed = [];
         if (!$retryFailed) {
-            $st = $this->pdo->prepare('SELECT key FROM tts_failure WHERE attempts >= ?');
+            $st = $this->pdo->prepare('SELECT hash FROM tts_failure WHERE attempts >= ?');
             $st->execute([self::MAX_FAILED_ROUNDS]);
             $failed = array_flip($st->fetchAll(PDO::FETCH_COLUMN));
         }
-        $cached = array_flip($this->pdo->query('SELECT key FROM tts_cache')->fetchAll(PDO::FETCH_COLUMN));
+        $cached = array_flip($this->pdo->query('SELECT hash FROM tts_cache')->fetchAll(PDO::FETCH_COLUMN));
         $result = [];
 
         foreach ($rows as $row) {
@@ -225,7 +226,7 @@ final class TtsCache
     public function collectGarbage(int $now, bool $dryRun = false): int
     {
         $removed = 0;
-        $st = $this->pdo->query('SELECT key, text, style, model, path, last_used_at FROM tts_cache');
+        $st = $this->pdo->query('SELECT hash, text, style, model, path, last_used_at FROM tts_cache');
 
         foreach ($st->fetchAll() as $row) {
             $inDictionary = $this->stillUsed((string) $row['text'], $row['style']);
@@ -233,7 +234,7 @@ final class TtsCache
                 continue;
             }
             if (!$dryRun) {
-                $this->pdo->prepare('DELETE FROM tts_cache WHERE key = ?')->execute([$row['key']]);
+                $this->pdo->prepare('DELETE FROM tts_cache WHERE hash = ?')->execute([$row['hash']]);
                 @unlink($this->audioDir . '/' . $row['path']);
             }
             $removed++;
@@ -270,7 +271,7 @@ final class TtsCache
 
     private function failedRounds(string $key): int
     {
-        $st = $this->pdo->prepare('SELECT attempts FROM tts_failure WHERE key = ?');
+        $st = $this->pdo->prepare('SELECT attempts FROM tts_failure WHERE hash = ?');
         $st->execute([$key]);
 
         return (int) $st->fetchColumn();
@@ -293,7 +294,7 @@ final class TtsCache
         }
 
         $marks = implode(',', array_fill(0, count($byKey), '?'));
-        $st = $this->pdo->prepare("SELECT key FROM {$table} WHERE key IN ({$marks})");
+        $st = $this->pdo->prepare("SELECT hash FROM {$table} WHERE hash IN ({$marks})");
         $st->execute(array_keys($byKey));
 
         $result = [];
@@ -307,8 +308,8 @@ final class TtsCache
     private function recordFailure(string $key, string $text, string $reason, int $now): void
     {
         $this->pdo->prepare(
-            'INSERT INTO tts_failure (key, text, reason, attempts, failed_at) VALUES (?, ?, ?, 1, ?)
-             ON CONFLICT (key) DO UPDATE SET reason = excluded.reason, attempts = attempts + 1, failed_at = excluded.failed_at'
+            'INSERT INTO tts_failure (hash, text, reason, attempts, failed_at) VALUES (?, ?, ?, 1, ?) AS new
+             ON DUPLICATE KEY UPDATE reason = new.reason, attempts = tts_failure.attempts + 1, failed_at = new.failed_at'
         )->execute([$key, $text, $reason, $now]);
     }
 }

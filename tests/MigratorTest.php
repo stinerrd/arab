@@ -4,19 +4,22 @@ declare(strict_types=1);
 
 namespace Arab\Tests;
 
-use Arab\Db;
+use Arab\DbDump;
 use Arab\Migrator;
+use Arab\Tests\Support\Database;
 use PDO;
 use PHPUnit\Framework\TestCase;
 
 final class MigratorTest extends TestCase
 {
     private string $dir;
+    private PDO $pdo;
 
     protected function setUp(): void
     {
         $this->dir = sys_get_temp_dir() . '/arab-migrator-' . bin2hex(random_bytes(4));
         mkdir($this->dir);
+        $this->pdo = Database::fresh('arab_test_migrator');
     }
 
     protected function tearDown(): void
@@ -30,9 +33,8 @@ final class MigratorTest extends TestCase
     public function testAppliesInOrderAndRemembers(): void
     {
         file_put_contents($this->dir . '/002_b.sql', 'ALTER TABLE a ADD COLUMN y TEXT;');
-        file_put_contents($this->dir . '/001_a.sql', 'CREATE TABLE a (x INTEGER);');
-        $pdo = Db::connect(':memory:');
-        $migrator = new Migrator($pdo, $this->dir);
+        file_put_contents($this->dir . '/001_a.sql', 'CREATE TABLE a (x INT);');
+        $migrator = new Migrator($this->pdo, $this->dir);
 
         self::assertSame(['001_a.sql', '002_b.sql'], $migrator->pending());
 
@@ -42,102 +44,70 @@ final class MigratorTest extends TestCase
 
         self::assertSame([], $migrator->pending());
         self::assertSame(['001_a.sql' => 1000, '002_b.sql' => 1000], $migrator->applied());
-        $pdo->exec("INSERT INTO a (x, y) VALUES (1, 'ok')");
+        $this->pdo->exec("INSERT INTO a (x, y) VALUES (1, 'ok')");
     }
 
-    public function testFailedMigrationLeavesNoTrace(): void
+    public function testFailedMigrationIsNotRecordedAndNamesTheStatement(): void
     {
-        file_put_contents($this->dir . '/001_broken.sql', 'CREATE TABLE a (x INTEGER); CREATE TABLE oops (;');
-        $pdo = Db::connect(':memory:');
-        $migrator = new Migrator($pdo, $this->dir);
+        file_put_contents($this->dir . '/001_broken.sql', "CREATE TABLE a (x INT);\nCREATE TABLE oops (;\n");
+        $migrator = new Migrator($this->pdo, $this->dir);
 
         try {
             $migrator->apply('001_broken.sql', 1000);
             self::fail('Ожидалась ошибка');
-        } catch (\PDOException) {
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('оператор 2', $e->getMessage());
         }
 
         self::assertSame(['001_broken.sql'], $migrator->pending());
-        $tables = $pdo->query("SELECT name FROM sqlite_master WHERE name = 'a'")->fetchAll();
-        self::assertSame([], $tables);
     }
 
-    public function testRebuildingParentTableKeepsChildren(): void
+    public function testErrorInLaterStatementIsNotSwallowed(): void
     {
-        file_put_contents($this->dir . '/001_init.sql', <<<'SQL'
-            CREATE TABLE p (id INTEGER PRIMARY KEY, v TEXT);
-            CREATE TABLE c (id INTEGER PRIMARY KEY, p_id INTEGER NOT NULL REFERENCES p (id) ON DELETE CASCADE);
-            SQL);
-        file_put_contents($this->dir . '/002_rebuild.sql', <<<'SQL'
-            CREATE TABLE p_new (id INTEGER PRIMARY KEY, v TEXT NOT NULL DEFAULT '');
-            INSERT INTO p_new (id, v) SELECT id, COALESCE(v, '') FROM p;
-            DROP TABLE p;
-            ALTER TABLE p_new RENAME TO p;
-            SQL);
-        $pdo = Db::connect(':memory:');
-        $migrator = new Migrator($pdo, $this->dir);
-        $migrator->apply('001_init.sql', 1000);
-        $pdo->exec('INSERT INTO p (id) VALUES (1); INSERT INTO c (p_id) VALUES (1)');
+        file_put_contents($this->dir . '/001_a.sql', "CREATE TABLE a (x INT);\nINSERT INTO a VALUES ('не число');\n");
+        $migrator = new Migrator($this->pdo, $this->dir);
 
-        $migrator->apply('002_rebuild.sql', 1000);
-
-        self::assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM c')->fetchColumn());
-        $pdo->exec('DELETE FROM p WHERE id = 1');
-        self::assertSame(0, (int) $pdo->query('SELECT COUNT(*) FROM c')->fetchColumn());
+        $this->expectException(\RuntimeException::class);
+        $migrator->apply('001_a.sql', 1000);
     }
 
-    public function testMigrationLeavingDanglingReferencesIsRolledBack(): void
+    public function testStatementsSkipCommentsAndKeepSemicolonsInsideLines(): void
     {
-        file_put_contents($this->dir . '/001_init.sql', <<<'SQL'
-            CREATE TABLE p (id INTEGER PRIMARY KEY);
-            CREATE TABLE c (id INTEGER PRIMARY KEY, p_id INTEGER NOT NULL REFERENCES p (id));
-            SQL);
-        file_put_contents($this->dir . '/002_lossy.sql', <<<'SQL'
-            CREATE TABLE p_new (id INTEGER PRIMARY KEY);
-            DROP TABLE p;
-            ALTER TABLE p_new RENAME TO p;
-            SQL);
-        $pdo = Db::connect(':memory:');
-        $migrator = new Migrator($pdo, $this->dir);
-        $migrator->apply('001_init.sql', 1000);
-        $pdo->exec('INSERT INTO p (id) VALUES (1); INSERT INTO c (p_id) VALUES (1)');
+        $sql = <<<'SQL'
+            -- комментарий; с точкой с запятой;
+            CREATE TABLE a (
+                -- ещё один;
+                x VARCHAR(10) DEFAULT 'a;b'
+            );
+            INSERT INTO a VALUES ('x');
+            SQL;
 
-        try {
-            $migrator->apply('002_lossy.sql', 1000);
-            self::fail('Ожидалась ошибка');
-        } catch (\RuntimeException $e) {
-            self::assertStringContainsString('внешние ключи', $e->getMessage());
+        self::assertCount(2, Migrator::statements($sql));
+        self::assertStringContainsString("'a;b'", Migrator::statements($sql)[0]);
+    }
+
+    public function testDumpRestoresTheSameData(): void
+    {
+        $text = "кавычка ' и косая \\ и سِكِّين";
+        $this->pdo->exec('CREATE TABLE t (id INT PRIMARY KEY, v TEXT, f DOUBLE, n INT)');
+        $this->pdo->prepare('INSERT INTO t VALUES (1, ?, 2.5, NULL)')->execute([$text]);
+        $file = $this->dir . '/dump.sql';
+
+        (new DbDump($this->pdo))->write($file);
+        $this->pdo->exec('DROP TABLE t');
+
+        foreach (Migrator::statements((string) file_get_contents($file)) as $statement) {
+            $this->pdo->exec($statement);
         }
 
-        self::assertSame(['002_lossy.sql'], $migrator->pending());
-        self::assertSame(1, (int) $pdo->query('SELECT COUNT(*) FROM p')->fetchColumn());
-        self::assertSame(1, (int) $pdo->query('PRAGMA foreign_keys')->fetchColumn());
-    }
-
-    public function testForeignKeysAreEnforced(): void
-    {
-        $pdo = Db::connect(':memory:');
-        $pdo->exec('CREATE TABLE p (id INTEGER PRIMARY KEY); CREATE TABLE c (p_id INTEGER REFERENCES p(id))');
-
-        $this->expectException(\PDOException::class);
-        $pdo->exec('INSERT INTO c (p_id) VALUES (42)');
-    }
-
-    public function testBackupIsReadableCopy(): void
-    {
-        $file = $this->dir . '/live.sqlite';
-        $pdo = Db::connect($file);
-        $pdo->exec("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('слово')");
-
-        (new Migrator($pdo, $this->dir))->backup($this->dir . '/copy.sqlite');
-
-        $copy = new PDO('sqlite:' . $this->dir . '/copy.sqlite');
-        self::assertSame('слово', $copy->query('SELECT v FROM t')->fetchColumn());
+        $row = $this->pdo->query('SELECT v, f, n FROM t WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+        self::assertSame(['v' => $text, 'f' => 2.5, 'n' => null], $row);
+        self::assertSame('600', decoct(fileperms($file) & 0777));
     }
 
     public function testProjectMigrationsApplyToEmptyDatabase(): void
     {
-        $migrator = new Migrator(Db::connect(':memory:'), dirname(__DIR__) . '/db/migrations');
+        $migrator = new Migrator($this->pdo, dirname(__DIR__) . '/db/migrations');
 
         foreach ($migrator->pending() as $name) {
             $migrator->apply($name, 1000);

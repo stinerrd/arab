@@ -23,7 +23,22 @@ Traefik, иначе на любой запрос будет 403.
 2. **DNS и TLS** ничего не требуют: в зоне wildcard, сертификат
    `*.drepp.de`.
 
-3. **Клон и `.env`**:
+3. **База в MySQL на хосте** (8.0, как у stinercut-web и tandemlp):
+
+   ```sql
+   CREATE DATABASE arab CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
+   CREATE USER 'arab'@'%' IDENTIFIED BY '<пароль>';
+   GRANT ALL PRIVILEGES ON arab.* TO 'arab'@'%';
+   ```
+
+   `utf8mb4_bin` обязательно: регистр и огласовки приводит код, collation
+   с `_ci` склеила бы «Оружие» и «оружие» там, где код их различает
+   (`SchemaTest::testStringsCompareByteWise`). `'%'`, а не `localhost`:
+   контейнер ходит из адреса сети Docker. Добавить `arab` в
+   `MYSQL_BACKUP_DATABASES` в `/etc/mysql-backup/backup.env` — иначе база не
+   попадёт в ночной бэкап.
+
+4. **Клон и `.env`**:
 
    ```bash
    cd ~ && git clone git@github.com:stinerrd/arab.git
@@ -35,13 +50,16 @@ Traefik, иначе на любой запрос будет 403.
    В `.env` **удалить** строку `ARAB_DEV_USER`, раскомментировать серверный
    блок: `ARAB_HOST=arab.drepp.de`, `ARAB_DATA_DIR=/home/stiner/arab-data`,
    `ARAB_UID`/`ARAB_GID` (из `id`), `ARAB_TRUSTED_PROXIES` (адрес Traefik
-   выше), `ARAB_SSO_LOGIN_URL=https://login.drepp.de/`.
+   выше), `ARAB_SSO_LOGIN_URL=https://login.drepp.de/`, `ARAB_DB_USER=arab`,
+   `ARAB_DB_PASSWORD` (пароль из шага 3). Локальные `ARAB_DB_ROOT_PASSWORD`
+   на сервере не нужны.
 
-4. **Первый деплой руками**: `./deploy.sh --dry-run`, затем `./deploy.sh`.
+5. **Первый деплой руками**: `./deploy.sh --dry-run`, затем `./deploy.sh`.
    Он создаст `ARAB_DATA_DIR`, поднимет контейнеры, применит миграции и
-   проверит, что без входа и с поддельным `Remote-User` страница не отдаёт 200.
+   проверит, что `/health` достаёт до базы, а без входа и с поддельным
+   `Remote-User` страница не отдаёт 200.
 
-5. **Ключ для GitHub Actions** — может только запустить `deploy.sh`
+6. **Ключ для GitHub Actions** — может только запустить `deploy.sh`
    (forced command), какую бы команду ни прислали:
 
    ```bash
@@ -56,7 +74,7 @@ Traefik, иначе на любой запрос будет 403.
    **удалить его с сервера**: `rm ~/.ssh/arab_deploy` (`.pub` остаётся).
    Там же во вкладке Variables: `DEPLOY_ENABLED=true`.
 
-6. **Проверка цепочки**: пустой коммит в `main` или «Run workflow» в Actions —
+7. **Проверка цепочки**: пустой коммит в `main` или «Run workflow» в Actions —
    job Deploy должен пройти зелёным.
 
 ## После деплоя
@@ -66,9 +84,38 @@ Traefik, иначе на любой запрос будет 403.
 
 ## Откат
 
-`git checkout <sha> && ./deploy.sh --no-pull`. Миграции не откатываются, но
-перед каждым применением рядом с базой лежит копия
-`arab.sqlite.before-<миграция>.<время>.sqlite`.
+`git checkout <sha> && ./deploy.sh --no-pull`. Миграции не откатываются, а
+DDL в MySQL не транзакционный: упавшая на середине миграция оставляет схему
+наполовину. Перед каждым применением `bin/migrate.php` кладёт копию в
+`ARAB_DATA_DIR/backup/before-<миграция>.<время>.sql` (600), восстановление:
+
+```bash
+mysql -u arab -p arab < ~/arab-data/backup/before-….sql
+```
+
+Плюс ночной дамп `mysql-backup.sh` (03:20, 14 дней локально, Google Drive).
+
+## Переезд с SQLite на MySQL (2026-12)
+
+До декабря 2026 словарь жил в `ARAB_DATA_DIR/arab.sqlite`. Переезд делает
+сам деплой — первый, где в коде уже MySQL:
+
+1. На сервере: база и учётка (шаг 3 первого запуска), `arab` в
+   `MYSQL_BACKUP_DATABASES`, `ARAB_DB_USER`/`ARAB_DB_PASSWORD` в `.env`.
+2. Push в `main`. `deploy.sh` после миграций видит `arab.sqlite` без метки
+   `.migrated-to-mysql` и запускает `bin/sqlite-to-mysql.php`: одна
+   транзакция, каждая таблица сверяется построчно с SQLite, при расхождении
+   или непустой базе — откат и красный деплой. После успеха пишет метку,
+   повторно не запускается.
+3. `drepp.de`: `git pull` с новой `backup/services-backup.sh` — она больше не
+   ищет `arab.sqlite` и копирует только `audio/native`.
+
+Проверить заранее, на копии боевой базы: `cp` снимка в `var/data/` и
+`bin/sqlite-to-mysql.php /data/arab.sqlite --dry-run` на локальном стеке.
+
+**Откат переезда.** `arab.sqlite` не трогается (открыт только на чтение):
+`git checkout <sha до переезда> && ./deploy.sh --no-pull`. Всё, что внесено
+после переезда, есть только в MySQL — переносить руками.
 
 ## Не переименовывать каталог
 

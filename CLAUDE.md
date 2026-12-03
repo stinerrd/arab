@@ -26,24 +26,26 @@ Bereit → In Arbeit → Warten → Erledigt. Взялся за работу —
 ## Команды
 
 ```bash
-# Локально в Docker: http://localhost:8490, база — var/data/arab.sqlite
-cp .env.example .env               # ARAB_DEV_USER=dimi — вход в обход Authelia
-mkdir -p var/data
+# Локально в Docker: http://localhost:8490. MySQL 8.0 — сервис db, его файлы
+# в var/mysql, звук в var/data/audio
+cp .env.example .env               # ARAB_DEV_USER=dimi — вход в обход Authelia;
+                                   # ARAB_DB_PASSWORD, ARAB_DB_ROOT_PASSWORD — любые
+mkdir -p var/data var/mysql
 docker compose up -d --build
 docker compose exec php php bin/migrate.php            # применить (с копией базы)
 docker compose exec php php bin/migrate.php --status
 docker compose exec php php bin/migrate.php --dry-run
 
-# Тесты — в контейнере: локальному PHP не хватает pdo_sqlite
-composer install --ignore-platform-req=ext-pdo_sqlite  # один раз
-docker run --rm -u 1000:1000 -v "$PWD":/app -w /app arab-php:dev php vendor/bin/phpunit
-docker run --rm -u 1000:1000 -v "$PWD":/app -w /app arab-php:dev php vendor/bin/phpunit --filter AuthTest
+# Тесты — в контейнере php, на MySQL сервиса db (базы arab_test*, ~35 с)
+composer install --ignore-platform-reqs   # один раз, если локальному PHP не хватает расширений
+docker compose exec php php vendor/bin/phpunit
+docker compose exec php php vendor/bin/phpunit --filter AuthTest
 
 # С автозаполнением: ключ Gemini из pass в контейнер (в файлы не пишется)
 ARAB_GEMINI_API_KEY="$(pass show dimi/gemini-api-key | head -n1)" docker compose up -d php
 
-# Без Docker (нужен php8.3-sqlite3); -t public, иначе /assets/ отдаёт 404
-ARAB_DB_PATH=/tmp/arab-dev/arab.sqlite ARAB_DEV_USER=dimi php -S 127.0.0.1:8490 -t public router-dev.php
+# Перенос словаря из SQLite (одноразово, при переезде 2026-12; сам делает deploy.sh)
+docker compose exec php php bin/sqlite-to-mysql.php /data/arab.sqlite --dry-run
 
 # Звук: досинтезировать словарь, убрать файлы без ссылок
 docker compose exec php php bin/tts-prefill.php --dry-run   # --limit N, --retry-failed
@@ -150,11 +152,11 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
   `View::asset()` (версия по `filemtime`, nginx кеширует `/assets/` на год).
 - CSP без `unsafe-inline` ни для скриптов, ни для стилей: инлайн-`<script>`
   и `style=""` не работают, всё в `public/assets/`.
-- `Db::connect()` — единственное место с PRAGMA; тесты получают ту же базу на
-  `:memory:`. `Migrator` применяет каждую миграцию в транзакции и после неё
-  проверяет `PRAGMA foreign_key_check`.
+- `Db::connect()` — единственное место с настройками сессии MySQL
+  (`utf8mb4_bin`, UTC, `sql_mode`); тесты и скрипты получают те же.
+  `/health` проверяет базу (`SELECT 1`), без неё — 503.
 - Контейнер `php` работает под uid владельца (`ARAB_UID`/`ARAB_GID`), а не
-  `www-data`: база, `-wal` и копии перед миграциями принадлежат тому же
+  `www-data`: звук и копии перед миграциями принадлежат тому же
   пользователю, а `docker compose exec` для миграций не создаёт файл от root,
   который php-fpm потом не может писать.
 - На проде код смонтирован `:ro`, писать php может только в `/data`
@@ -164,9 +166,10 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
 
 - Слова и фразы владелец добавляет сам, понемногу. Готовых колод нет, база на
   старте пустая.
-- Пользователь один — владелец, вход через Authelia. Своих учёток, паролей и
-  формы входа нет. Но у записей есть `owner` (значение `Remote-User`): второй
-  пользователь потом не потребует переноса данных.
+- Пользователей будет несколько, вход через Authelia (группы `arab` и
+  `admins`). Своих учёток, паролей и формы входа нет. У записей есть `owner`
+  (значение `Remote-User`): каждый видит только своё. Функции только для
+  части пользователей — по группам Authelia (`Auth::inGroup`, см. «Доступ»).
 - Только онлайн. Офлайн-режим (PWA) и синхронизация — не в v1.
 - Язык интерфейса — русский или арабский, переключатель 🌐 в меню
   (`I18n`, хранится в `setting` `ui_lang`). Арабский — с `dir="rtl"`,
@@ -179,7 +182,9 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
 роутер, `View`, `Auth`, `bin/migrate.php` и деплой бери оттуда, а не придумывай.
 
 - PHP 8.3, php-fpm + nginx в Docker, за Traefik.
-- БД — **SQLite** через `PDO` (`pdo_sqlite`). Своего сервера базы нет.
+- БД — **MySQL 8.0** через `PDO` (`pdo_mysql`): на проде MySQL на хосте
+  drepp.de (база `arab`, как у stinercut-web), локально и в CI — контейнер
+  `mysql:8.0`. До 2026-12 была SQLite — см. «MySQL».
 - Автозагрузка своя (`spl_autoload_register` в `src/bootstrap.php`), префикс
   `Arab\` → `src/`. Composer **только** ради PHPUnit (`require-dev`); боевой код
   от `vendor/` не зависит, на проде его нет. `composer.lock` в git.
@@ -187,44 +192,48 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
   сборки. Страницы рендерит сервер, JS — там, где без него не обойтись
   (сессия повторения, озвучка).
 
-## SQLite
+## MySQL
 
-- Путь к файлу — переменная `ARAB_DB_PATH`, **обязательная**, умолчания нет.
-  Иначе локальный прогон однажды запишет в боевую базу (та же ловушка, что
-  `POMOJKA_DATA_DIR` у `pomojka`).
-- Файл базы **вне DocumentRoot** и вне рабочей копии репозитория: на сервере —
-  отдельный каталог данных, bind-монтирование в контейнер `php`. В `public/` его
-  быть не может: nginx отдал бы базу целиком по имени.
-- При открытии соединения: `PRAGMA journal_mode=WAL`, `foreign_keys=ON`,
-  `busy_timeout`. Без `foreign_keys=ON` SQLite молча игнорирует каскады и
-  внешние ключи.
-- Рядом с файлом лежат `-wal` и `-shm`. Копировать базу простым `cp` на ходу
-  нельзя — копия может оказаться неконсистентной. Бэкап — `VACUUM INTO` или
-  `sqlite3 .backup`.
-- Миграции — `db/migrations/NNN_*.sql`, применяет `bin/migrate.php`, перед
-  применением делает копию базы через `VACUUM INTO`. Разрушительные изменения
-  (пересоздать таблицу без переноса данных) запрещены: словарь собирается
-  вручную месяцами.
-- Таблицы `STRICT`: без этого SQLite молча кладёт строку в `INTEGER`.
+- Подключение — `ARAB_DB_DSN`, `ARAB_DB_USER`, `ARAB_DB_PASSWORD`,
+  **обязательные**, умолчаний нет: иначе локальный прогон однажды запишет в
+  боевую базу. Каталог данных `ARAB_DATA_DIR` (звук, копии) — тоже
+  обязательный, вне DocumentRoot и вне рабочей копии.
+- Данные базы — вне контейнеров: на проде `/var/lib/mysql` хоста, локально
+  `var/mysql`. Бэкап — ночной `mysqldump` сервера (`mysql-backup.sh`, база
+  `arab` в `MYSQL_BACKUP_DATABASES`); записи носителей —
+  `services-backup.sh`.
+- **Collation `utf8mb4_bin`** у базы, таблиц и соединения: сравнение
+  побайтно, как было в SQLite. Регистр и огласовки приводит код (`*_key`,
+  `*_plain`, `search_text`). С `_ci` «Оружие» и «оружие» склеились бы в
+  уникальном индексе, а поиск начал бы находить то, что код считает разным.
+- `sql_mode` строгий (`STRICT_ALL_TABLES` — строка в INT-колонке ошибка),
+  плюс `NO_BACKSLASH_ESCAPES`: на нём стоит `LIKE ? ESCAPE '\'`.
+- Подводные камни при переносе запросов: именованный параметр нельзя
+  использовать в запросе дважды (настоящие prepared statements) — нужны `?`;
+  `IS NOT ?` → `NOT (x <=> ?)`; без `ORDER BY` порядок строк не определён
+  (SQLite отдавал по rowid); `KEY` зарезервировано (колонка `tts_*.hash`);
+  upsert — `INSERT … AS new ON DUPLICATE KEY UPDATE x = new.x`.
+- Миграции — `db/migrations/NNN_*.sql`, применяет `bin/migrate.php` по одному
+  оператору (`Migrator::statements`: «;» в конце строки, строки `--`
+  отбрасываются). **DDL в MySQL не транзакционный**: упавшая миграция
+  оставляет схему наполовину, поэтому перед применением `DbDump` снимает
+  копию в `ARAB_DATA_DIR/backup/` (строки — hex-литералами). Разрушительные
+  изменения (пересоздать таблицу без переноса данных) запрещены: словарь
+  собирается вручную месяцами.
+- `db/sqlite/` — старые миграции SQLite, только для истории и для
+  `bin/sqlite-to-mysql.php`. Не применяются и не правятся.
 
 ### Как менять схему
 
 - Выкаченную миграцию не правят — только новый файл со следующим номером.
-- `ALTER TABLE … ADD COLUMN` — для новой колонки, если она nullable или с
-  `DEFAULT`. Новый индекс — `CREATE INDEX`.
-- Всё остальное (`CHECK`, `NOT NULL`, тип, удалить колонку из-под
-  ограничения) — пересозданием: `CREATE TABLE x_new` → `INSERT INTO x_new
-  SELECT … FROM x` → `DROP TABLE x` → `ALTER TABLE x_new RENAME TO x` → заново
-  индексы. `Migrator` на время миграции выключает `foreign_keys`, иначе
-  `DROP TABLE entry` каскадом удалил бы карточки и историю. После миграции он
-  делает `PRAGMA foreign_key_check` и откатывает её целиком, если остались
-  висячие ссылки.
-- Новое значение в `CHECK (… IN (…))` (направление карточки, `mode` ответа)
-  — тоже пересоздание таблицы.
+- `ALTER TABLE … ADD COLUMN`, `MODIFY`, `ADD/DROP CHECK`, `ADD INDEX` — MySQL
+  меняет таблицу на месте, пересоздавать не надо.
+- `CHECK` на колонке с `ON DELETE CASCADE` MySQL не разрешает — такое правило
+  проверяет код (пример: `recording.variant_id` ↔ `target`, `Recordings`).
 - Каждую новую миграцию проверить на копии боевой базы, а не только на
-  пустой: `cp` снимка в `var/data/` и `bin/migrate.php`.
-- Время хранится в UTC (unix-время), «сегодня» для расписания считается в
-  `Europe/Berlin`.
+  пустой: дамп с сервера в локальный `db` и `bin/migrate.php`.
+- Время хранится в UTC (unix-время, `BIGINT`), «сегодня» для расписания
+  считается в `Europe/Berlin`.
 
 ## Сущности
 
@@ -298,8 +307,8 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
   escape-последовательности в сам символ — в файле остаётся пустая на вид
   строка (на этом этапе так случилось с `\u060C` в `app.js`). В тестах и
   комментариях арабские слова пишутся обычным текстом.
-- **Поиск — по `search_text`, не по сырым полям.** `LIKE` и `lower()` в SQLite
-  регистронезависимы только для ASCII: кириллица и умлауты не находились бы.
+- **Поиск — по `search_text`, не по сырым полям.** Регистр и огласовки
+  приводит код, а `LIKE` при `utf8mb4_bin` сравнивает побайтно.
   `search_text` = `mb_strtolower` переводов и транслитерации + нормализованный
   арабский, мн. число и варианты диалектов; запрос приводится так же, и тогда
   `LIKE` сравнивает побайтно одинаковые строки. Правка варианта пересчитывает
@@ -356,7 +365,7 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
 
 - Таблица `recording` (миграция `004`): запись относится к слову (`arabic`),
   мн. числу (`plural`) или варианту диалекта (`variant` + `variant_id`).
-  Файлы — `audio/native/<2 hex>/<32 hex>.mp3` рядом с базой
+  Файлы — `audio/native/<2 hex>/<32 hex>.mp3` в `ARAB_DATA_DIR`
   (`Config::audioDir()`), путь в базе относительный. **Невосстановимы —
   входят в бэкап сервера** (`../drepp.de/backup/services-backup.sh`, секция
   arab).
@@ -432,14 +441,23 @@ GitHub Actions прошёл (`gh run watch`), и сообщить итог.
 - `Remote-User` принимается только от адресов из `ARAB_TRUSTED_PROXIES`
   (Traefik). Пустое значение — вход закрыт целиком, как в `tandemlp`
   (`Config`/`Auth` оттуда).
+- Сайт целиком открывает Authelia: группы `arab` и `admins`
+  (`drepp.de/authelia/configuration.yml`). Внутри — `Auth::groups()` /
+  `Auth::inGroup()` из `Remote-Groups` по тому же правилу доверенного прокси
+  (Traefik вырезает присланный снаружи заголовок, `strip-remote`). Функция
+  только для части пользователей проверяет группу в контроллере; при входе в
+  обход — `ARAB_DEV_GROUPS`. Новая группа заводится в `users.yml` Authelia.
 - Изменяющие запросы — только `POST` с CSRF-токеном.
 - `ports:` на хост не пробрасываются; метки Traefik — на `nginx`.
 
 ## Тесты
 
 PHPUnit, `tests/`. В первую очередь чистые классы: `ArabicText`, валидация
-записи, ключи категорий, `search_text`, `Scheduler`. Репозитории и миграции
-тестируются на SQLite `:memory:` — это дёшево и сети не требует.
+записи, ключи категорий, `search_text`, `Scheduler`. Репозитории и миграции —
+на настоящем MySQL 8.0 (`tests/Support/Database.php`): `ARAB_TEST_DB_DSN` без
+`dbname`, учётка с правами на базы `arab_test*`. Схема создаётся раз за
+прогон, перед тестом таблицы очищаются `TRUNCATE` и в них возвращается то,
+что положили миграции (диалекты). В CI — сервис `mysql:8.0`.
 Ошибку в расписании повторений руками не заметишь неделями.
 
 Новый набор тестов проверять подменой кода: тест должен краснеть, когда правило

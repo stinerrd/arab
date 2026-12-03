@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Tests;
 
-use Arab\Db;
-use Arab\Migrator;
+use Arab\Tests\Support\Database;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\TestCase;
@@ -16,12 +15,7 @@ final class SchemaTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->pdo = Db::connect(':memory:');
-        $migrator = new Migrator($this->pdo, dirname(__DIR__) . '/db/migrations');
-
-        foreach ($migrator->pending() as $name) {
-            $migrator->apply($name, 1000);
-        }
+        $this->pdo = Database::migrated();
     }
 
     public function testRussianTranslationIsRequiredGermanIsOptional(): void
@@ -190,9 +184,21 @@ final class SchemaTest extends TestCase
         self::assertSame(1, (int) $this->pdo->query('SELECT COUNT(*) FROM category')->fetchColumn());
     }
 
-    public function testForeignKeysAreOnAfterMigrations(): void
+    public function testForeignKeysAreEnforced(): void
     {
-        self::assertSame(1, (int) $this->pdo->query('PRAGMA foreign_keys')->fetchColumn());
+        $this->expectException(PDOException::class);
+        $this->pdo->exec('INSERT INTO card (entry_id, direction, created_at) VALUES (999, \'AR_TO_NATIVE\', 1000)');
+    }
+
+    public function testStringsCompareByteWise(): void
+    {
+        $this->insertCategory('еда', null);
+        $this->insertCategory('ЕДА', null, 'dimi', 'ЕДА');
+
+        self::assertSame(2, (int) $this->pdo->query('SELECT COUNT(*) FROM category')->fetchColumn());
+        $this->insertEntry(['search_text' => 'книга كتاب']);
+        self::assertSame(0, (int) $this->pdo->query("SELECT COUNT(*) FROM entry WHERE search_text LIKE '%КНИГА%'")->fetchColumn());
+        self::assertSame(0, (int) $this->pdo->query("SELECT COUNT(*) FROM entry WHERE search_text LIKE '%كِتَاب%'")->fetchColumn());
     }
 
     /** @param array<string, mixed> $override */
@@ -215,14 +221,14 @@ final class SchemaTest extends TestCase
         return (int) $this->pdo->lastInsertId();
     }
 
-    private function insertCategory(?string $ru, ?string $ar, string $owner = 'dimi'): int
+    private function insertCategory(?string $ru, ?string $ar, string $owner = 'dimi', ?string $ruKey = null): int
     {
         $this->pdo->prepare(
             'INSERT INTO category (owner, name_ru, name_ru_key, name_ar, name_ar_plain, created_at) VALUES (?, ?, ?, ?, ?, 1000)'
         )->execute([
             $owner,
             $ru,
-            $ru === null ? null : mb_strtolower($ru),
+            $ru === null ? null : ($ruKey ?? mb_strtolower($ru)),
             $ar,
             $ar === null ? null : preg_replace('/[\x{064B}-\x{0652}\x{0670}\x{0640}]/u', '', $ar),
         ]);

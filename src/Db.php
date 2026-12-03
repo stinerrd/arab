@@ -5,45 +5,59 @@ declare(strict_types=1);
 namespace Arab;
 
 use PDO;
+use PDOException;
 use PDOStatement;
 use RuntimeException;
 
 /**
- * Соединение с SQLite. Одно на запрос, открывается лениво.
+ * Соединение с MySQL. Одно на запрос, открывается лениво: страница, которой
+ * база не нужна (404, /health), не подключается.
  */
 final class Db
 {
+    /**
+     * STRICT_ALL_TABLES — строка в INT-колонке ошибка, а не молчаливый 0 (то,
+     * ради чего в SQLite были таблицы STRICT). NO_BACKSLASH_ESCAPES — обратная
+     * косая в строке SQL обычный символ, как в SQLite: на этом стоит
+     * `LIKE ? ESCAPE '\'`.
+     */
+    private const SQL_MODE = 'STRICT_ALL_TABLES,NO_BACKSLASH_ESCAPES,ONLY_FULL_GROUP_BY,'
+        . 'NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION';
+
     private static ?PDO $pdo = null;
 
     public static function pdo(): PDO
     {
-        return self::$pdo ??= self::connect(Config::dbPath());
+        if (self::$pdo === null) {
+            $cfg = Config::database();
+            self::$pdo = self::connect($cfg['dsn'], $cfg['user'], $cfg['password']);
+        }
+
+        return self::$pdo;
     }
 
-    /**
-     * Открывает базу с нужными настройками. Отдельно от pdo(), чтобы тесты
-     * получали то же самое на ':memory:'.
-     */
-    public static function connect(string $path): PDO
+    /** Отдельно от pdo(), чтобы тесты и скрипты получали те же настройки. */
+    public static function connect(string $dsn, string $user, string $password): PDO
     {
-        if ($path !== ':memory:' && !is_dir(dirname($path))) {
-            throw new RuntimeException('Нет каталога для базы: ' . dirname($path));
+        try {
+            $pdo = new PDO($dsn, $user, $password, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+                // Настоящие prepared statements: эмуляция превращает числа в
+                // строки и ломает LIMIT ?.
+                PDO::ATTR_EMULATE_PREPARES => false,
+                PDO::ATTR_STRINGIFY_FETCHES => false,
+            ]);
+        } catch (PDOException $e) {
+            // В тексте ошибки PDO есть адрес и имя пользователя: только в лог.
+            error_log('arab: нет соединения с базой: ' . $e->getMessage());
+
+            throw new RuntimeException('База недоступна');
         }
 
-        $pdo = new PDO('sqlite:' . $path, null, null, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES => false,
-        ]);
-
-        // Без foreign_keys=ON SQLite молча игнорирует внешние ключи и каскады.
-        $pdo->exec('PRAGMA foreign_keys = ON');
-        $pdo->exec('PRAGMA busy_timeout = 5000');
-
-        if ($path !== ':memory:') {
-            $pdo->query('PRAGMA journal_mode = WAL')->fetchAll();
-            $pdo->exec('PRAGMA synchronous = NORMAL');
-        }
+        // utf8mb4_bin и для литералов в запросах, а не только для колонок:
+        // сравнение побайтно, регистр и огласовки приводит код.
+        $pdo->exec("SET NAMES utf8mb4 COLLATE utf8mb4_bin, time_zone = '+00:00', sql_mode = '" . self::SQL_MODE . "'");
 
         return $pdo;
     }

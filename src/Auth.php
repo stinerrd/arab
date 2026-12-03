@@ -10,16 +10,76 @@ namespace Arab;
 final class Auth
 {
     private static ?string $user = null;
+    /** @var list<string> */
+    private static array $groups = [];
     private static bool $resolved = false;
 
     public static function user(): ?string
     {
-        if (!self::$resolved) {
-            self::$user = self::resolve($_SERVER, Config::trustedProxies(), Config::devUser());
-            self::$resolved = true;
-        }
+        self::load();
 
         return self::$user;
+    }
+
+    /**
+     * Группы вошедшего из Authelia (users.yml). Доступ к сайту целиком
+     * решает Authelia (группы arab и admins); здесь — для функций, открытых
+     * только части пользователей.
+     *
+     * @return list<string>
+     */
+    public static function groups(): array
+    {
+        self::load();
+
+        return self::$groups;
+    }
+
+    public static function inGroup(string $group): bool
+    {
+        return in_array($group, self::groups(), true);
+    }
+
+    private static function load(): void
+    {
+        if (self::$resolved) {
+            return;
+        }
+
+        self::$user = self::resolve($_SERVER, Config::trustedProxies(), Config::devUser());
+        self::$groups = self::$user === null ? [] : self::resolveGroups($_SERVER, Config::trustedProxies(), Config::devGroups());
+        self::$resolved = true;
+    }
+
+    /**
+     * Remote-Groups — по тем же правилам, что Remote-User: только от
+     * доверенного прокси (Traefik вырезает присланный снаружи заголовок,
+     * strip-remote), при входе в обход — из ARAB_DEV_GROUPS.
+     *
+     * @param array<string, mixed> $server
+     * @param list<string> $trustedProxies
+     * @param list<string> $devGroups
+     * @return list<string>
+     */
+    public static function resolveGroups(array $server, array $trustedProxies, array $devGroups): array
+    {
+        if ($trustedProxies === []) {
+            return $devGroups;
+        }
+
+        if (!in_array(self::proxyAddress($server), $trustedProxies, true)) {
+            return [];
+        }
+
+        return Config::parseList((string) ($server['HTTP_REMOTE_GROUPS'] ?? ''));
+    }
+
+    /** @param array<string, mixed> $server */
+    private static function proxyAddress(array $server): string
+    {
+        $proxy = (string) ($server['ARAB_PROXY_ADDR'] ?? '');
+
+        return $proxy !== '' ? $proxy : (string) ($server['REMOTE_ADDR'] ?? '');
     }
 
     /**
@@ -47,13 +107,7 @@ final class Auth
             return $devUser;
         }
 
-        $proxy = (string) ($server['ARAB_PROXY_ADDR'] ?? '');
-
-        if ($proxy === '') {
-            $proxy = (string) ($server['REMOTE_ADDR'] ?? '');
-        }
-
-        if (!in_array($proxy, $trustedProxies, true)) {
+        if (!in_array(self::proxyAddress($server), $trustedProxies, true)) {
             return null;
         }
 

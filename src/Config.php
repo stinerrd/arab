@@ -13,18 +13,32 @@ use RuntimeException;
 final class Config
 {
     /**
-     * Файл базы SQLite. Умолчания нет намеренно: иначе локальный прогон однажды
-     * запишет в боевую базу.
+     * Подключение к MySQL. Умолчаний нет намеренно: иначе локальный прогон
+     * однажды запишет в боевую базу.
+     *
+     * @return array{dsn: string, user: string, password: string}
      */
-    public static function dbPath(): string
+    public static function database(): array
     {
-        return self::require('ARAB_DB_PATH');
+        return [
+            'dsn' => self::require('ARAB_DB_DSN'),
+            'user' => self::require('ARAB_DB_USER'),
+            'password' => self::require('ARAB_DB_PASSWORD'),
+        ];
     }
 
-    /** Звук лежит рядом с базой: audio/native — записи, audio/tts — кэш синтеза. */
+    /**
+     * Каталог данных вне рабочей копии: audio/native — записи носителей,
+     * audio/tts — кэш синтеза, backup/ — копии базы перед миграциями.
+     */
+    public static function dataDir(): string
+    {
+        return rtrim(self::require('ARAB_DATA_DIR'), '/');
+    }
+
     public static function audioDir(): string
     {
-        return dirname(self::dbPath()) . '/audio';
+        return self::dataDir() . '/audio';
     }
 
     /**
@@ -61,6 +75,17 @@ final class Config
         $name = self::env('ARAB_DEV_USER', '');
 
         return $name === '' ? null : $name;
+    }
+
+    /**
+     * Группы для входа в обход единого входа (ARAB_DEV_USER) — проверить
+     * функции, закрытые группой, без Authelia.
+     *
+     * @return list<string>
+     */
+    public static function devGroups(): array
+    {
+        return self::parseList(self::env('ARAB_DEV_GROUPS', ''));
     }
 
     /** Куда уводить не вошедшего. Пусто — отдаём 403 (локально Authelia нет). */

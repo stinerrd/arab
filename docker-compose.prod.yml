@@ -2,9 +2,11 @@
 #
 #   ./deploy.sh
 #
-# Код монтируется из рабочей копии: деплой — это git pull. База лежит ВНЕ
-# рабочей копии (ARAB_DATA_DIR): git clean или пересоздание клона не должны
-# уносить словарь. Порт наружу не публикуется — только через Traefik.
+# Код монтируется из рабочей копии: деплой — это git pull. База — MySQL 8.0
+# на хосте (база arab, через host.docker.internal, как у stinercut-web), её
+# дампит ночной mysql-backup.sh сервера. Звук и копии перед миграциями — в
+# ARAB_DATA_DIR вне рабочей копии: git clean или пересоздание клона не должны
+# их уносить. Порт наружу не публикуется — только через Traefik.
 
 services:
   php:
@@ -16,7 +18,10 @@ services:
     restart: unless-stopped
     user: "${ARAB_UID:?set ARAB_UID in .env}:${ARAB_GID:?set ARAB_GID in .env}"
     environment:
-      ARAB_DB_PATH: /data/arab.sqlite
+      ARAB_DB_DSN: "mysql:host=host.docker.internal;dbname=${ARAB_DB_NAME:-arab};charset=utf8mb4"
+      ARAB_DB_USER: ${ARAB_DB_USER:?set ARAB_DB_USER in .env}
+      ARAB_DB_PASSWORD: ${ARAB_DB_PASSWORD:?set ARAB_DB_PASSWORD in .env}
+      ARAB_DATA_DIR: /data
       ARAB_BASE_URL: https://${ARAB_HOST:?set ARAB_HOST in .env}
       # Адрес Traefik в сети traefik. Пусто — вход закрыт целиком (см. Auth).
       ARAB_TRUSTED_PROXIES: ${ARAB_TRUSTED_PROXIES:?set ARAB_TRUSTED_PROXIES to the Traefik container IP}
@@ -30,6 +35,8 @@ services:
     volumes:
       - .:/app:ro
       - ${ARAB_DATA_DIR:?set ARAB_DATA_DIR in .env}:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks: [arab]
 
   nginx:

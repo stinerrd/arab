@@ -10,8 +10,10 @@ use RuntimeException;
 /**
  * Миграции схемы из db/migrations/NNN_*.sql.
  *
- * В SQLite DDL транзакционный, поэтому каждая миграция применяется целиком
- * или не применяется вовсе.
+ * В MySQL DDL фиксируется сразу, транзакция вокруг миграции только
+ * притворялась бы откатом. Поэтому файл выполняется по одному оператору, а
+ * перед применением bin/migrate.php снимает копию базы (DbDump): упавшая на
+ * середине миграция восстанавливается из неё.
  */
 final class Migrator
 {
@@ -21,9 +23,9 @@ final class Migrator
     ) {
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS migrations (
-                name       TEXT    NOT NULL PRIMARY KEY,
-                applied_at INTEGER NOT NULL
-            )'
+                name       VARCHAR(190) NOT NULL PRIMARY KEY,
+                applied_at BIGINT       NOT NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin'
         );
     }
 
@@ -61,46 +63,39 @@ final class Migrator
             throw new RuntimeException("Не читается миграция {$name}");
         }
 
-        // Внешние ключи выключены на время миграции: изменение таблицы в SQLite
-        // делается пересозданием (CREATE new, INSERT, DROP old, RENAME), и
-        // DROP TABLE entry при включённых ключах каскадом удалил бы карточки и
-        // историю. PRAGMA внутри транзакции не действует, поэтому до BEGIN.
-        $this->pdo->exec('PRAGMA foreign_keys = OFF');
-        $this->pdo->beginTransaction();
-
-        try {
-            $this->pdo->exec($sql);
-
-            // Висячие ссылки после пересоздания — откат всей миграции.
-            $violations = $this->pdo->query('PRAGMA foreign_key_check')->fetchAll();
-
-            if ($violations !== []) {
-                throw new RuntimeException("{$name} нарушает внешние ключи: " . count($violations) . ' строк');
+        // По одному оператору: при exec() нескольких сразу PDO сообщает только
+        // об ошибке в первом, остальные падали бы молча.
+        foreach (self::statements($sql) as $i => $statement) {
+            try {
+                $this->pdo->exec($statement);
+            } catch (\PDOException $e) {
+                throw new RuntimeException(
+                    "{$name}, оператор " . ($i + 1) . ': ' . $e->getMessage() . '. Схема может быть применена наполовину.',
+                    0,
+                    $e,
+                );
             }
-
-            $st = $this->pdo->prepare('INSERT INTO migrations (name, applied_at) VALUES (?, ?)');
-            $st->execute([$name, $now]);
-            $this->pdo->commit();
-        } catch (\Throwable $e) {
-            $this->pdo->rollBack();
-
-            throw $e;
-        } finally {
-            $this->pdo->exec('PRAGMA foreign_keys = ON');
         }
+
+        $st = $this->pdo->prepare('INSERT INTO migrations (name, applied_at) VALUES (?, ?)');
+        $st->execute([$name, $now]);
     }
 
     /**
-     * Консистентная копия базы. VACUUM INTO, а не copy(): рядом с файлом живут
-     * -wal и -shm, и копия одного файла на ходу может оказаться битой.
+     * Делит файл на операторы по «;» в конце строки. Строки-комментарии
+     * «--» отбрасываются; «;» внутри строкового литерала посреди строки
+     * разделителем не считается.
+     *
+     * @return list<string>
      */
-    public function backup(string $target): void
+    public static function statements(string $sql): array
     {
-        if (file_exists($target)) {
-            throw new RuntimeException("Копия уже существует: {$target}");
-        }
+        $lines = array_filter(
+            explode("\n", str_replace("\r\n", "\n", $sql)),
+            static fn(string $line): bool => !str_starts_with(ltrim($line), '--'),
+        );
+        $parts = preg_split('/;\s*$/m', implode("\n", $lines)) ?: [];
 
-        $st = $this->pdo->prepare('VACUUM INTO ?');
-        $st->execute([$target]);
+        return array_values(array_filter(array_map('trim', $parts), static fn(string $p): bool => $p !== ''));
     }
 }

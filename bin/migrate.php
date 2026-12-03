@@ -6,21 +6,25 @@ declare(strict_types=1);
  *   php bin/migrate.php            применить недостающие (перед этим — копия базы)
  *   php bin/migrate.php --status   что применено, что нет
  *   php bin/migrate.php --dry-run  что будет применено, ничего не меняя
+ *
+ * Копия — ARAB_DATA_DIR/backup/before-<миграция>.<время>.sql. Восстановить:
+ *   mysql -u … arab < файл
  */
 
 require __DIR__ . '/../src/bootstrap.php';
 
 use Arab\Config;
 use Arab\Db;
+use Arab\DbDump;
 use Arab\Migrator;
 
 $args = array_slice($argv, 1);
 $status = in_array('--status', $args, true);
 $dryRun = in_array('--dry-run', $args, true);
 
-$dbPath = Config::dbPath();
-$isNew = !file_exists($dbPath);
-$migrator = new Migrator(Db::connect($dbPath), dirname(__DIR__) . '/db/migrations');
+$pdo = Db::pdo();
+$isNew = (int) $pdo->query('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()')->fetchColumn() === 0;
+$migrator = new Migrator($pdo, dirname(__DIR__) . '/db/migrations');
 
 if ($status) {
     $applied = $migrator->applied();
@@ -45,8 +49,15 @@ if ($dryRun) {
 }
 
 if (!$isNew) {
-    $backup = sprintf('%s.before-%s.%s.sqlite', $dbPath, pathinfo($pending[0], PATHINFO_FILENAME), date('Ymd-His'));
-    $migrator->backup($backup);
+    $dir = Config::dataDir() . '/backup';
+
+    if (!is_dir($dir) && !mkdir($dir, 0700, true)) {
+        fwrite(STDERR, "Не создаётся каталог копий {$dir}\n");
+        exit(1);
+    }
+
+    $backup = sprintf('%s/before-%s.%s.sql', $dir, pathinfo($pending[0], PATHINFO_FILENAME), date('Ymd-His'));
+    (new DbDump($pdo))->write($backup);
     echo "копия базы: {$backup}\n";
 }
 

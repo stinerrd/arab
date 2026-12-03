@@ -36,15 +36,30 @@ jobs:
           done
           exit $fail
 
+  # Тесты на той же версии MySQL, что на сервере: свои базы arab_test*
+  # создают сами (tests/Support/Database.php).
   tests:
     name: Tests
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pci --silent"
+          --health-interval 3s --health-timeout 3s --health-retries 40
+    env:
+      ARAB_TEST_DB_DSN: "mysql:host=127.0.0.1;port=3306;charset=utf8mb4"
+      ARAB_TEST_DB_USER: root
+      ARAB_TEST_DB_PASSWORD: ci
     steps:
       - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: pdo_sqlite
+          extensions: pdo_mysql, pdo_sqlite
           coverage: none
       - run: composer install --no-interaction --no-progress --prefer-dist
       - run: vendor/bin/phpunit

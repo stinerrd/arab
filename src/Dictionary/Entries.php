@@ -71,7 +71,7 @@ final class Entries
      */
     public function practicePool(string $owner): array
     {
-        $st = $this->pdo->prepare('SELECT id, kind, arabic_plain, translation_ru, part_of_speech FROM entry WHERE owner = ?');
+        $st = $this->pdo->prepare('SELECT id, kind, arabic_plain, translation_ru, part_of_speech FROM entry WHERE owner = ? ORDER BY id');
         $st->execute([$owner]);
 
         return $st->fetchAll();
@@ -128,7 +128,7 @@ final class Entries
     {
         $st = $this->pdo->prepare(
             'SELECT id, arabic, translation_ru FROM entry
-              WHERE owner = ? AND arabic_plain = ? AND kind = ? AND id IS NOT ?
+              WHERE owner = ? AND arabic_plain = ? AND kind = ? AND NOT (id <=> ?)
               ORDER BY id LIMIT 10'
         );
         $st->execute([$owner, $arabicPlain, $kind, $exceptId]);

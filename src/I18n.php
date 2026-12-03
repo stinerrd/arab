@@ -105,8 +105,8 @@ final class I18n
     {
         self::setLang($lang);
         $pdo->prepare(
-            'INSERT INTO setting (owner, name, value) VALUES (?, ?, ?)
-             ON CONFLICT (owner, name) DO UPDATE SET value = excluded.value'
+            'INSERT INTO setting (owner, name, value) VALUES (?, ?, ?) AS new
+             ON DUPLICATE KEY UPDATE value = new.value'
         )->execute([$owner, self::SETTING, json_encode(self::$lang)]);
     }
 

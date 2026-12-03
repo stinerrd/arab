@@ -88,7 +88,15 @@ final class Router
     private function route(string $method, string $path): void
     {
         // Единственный маршрут мимо входа: healthcheck ходит без cookie.
+        // База на хосте, а не файл рядом: без неё сайт не живой, и деплой
+        // (Step 9) должен это увидеть.
         if ($path === '/health') {
+            try {
+                Db::pdo()->query('SELECT 1');
+            } catch (\Throwable) {
+                View::json(['status' => 'database unavailable'], 503);
+            }
+
             View::json(['status' => 'ok']);
         }
 

@@ -2,7 +2,7 @@
 #
 # Деплой arab на drepp.de.
 #
-#   ./deploy.sh            pull + миграции (с копией базы) + up + проверки
+#   ./deploy.sh            pull + up + миграции (с копией базы) + проверки
 #   ./deploy.sh --no-pull  без git pull
 #   ./deploy.sh --dry-run  показать, что будет сделано, ничего не меняя
 #
@@ -45,7 +45,7 @@ if [ ! -f .env ]; then
   exit 1
 fi
 missing=""
-for var in ARAB_HOST ARAB_DATA_DIR ARAB_UID ARAB_GID ARAB_TRUSTED_PROXIES; do
+for var in ARAB_HOST ARAB_DATA_DIR ARAB_UID ARAB_GID ARAB_TRUSTED_PROXIES ARAB_DB_USER ARAB_DB_PASSWORD; do
   grep -qE "^${var}=.+" .env || missing="$missing $var"
 done
 if [ -n "$missing" ]; then
@@ -89,6 +89,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "  mkdir -p ${ARAB_DATA_DIR} (chmod 700)"
   echo "  ${DC[*]} up -d --build"
   echo "  ${DC[*]} exec -T php php /app/bin/migrate.php"
+  if [ -f "$ARAB_DATA_DIR/arab.sqlite" ] && [ ! -f "$ARAB_DATA_DIR/.migrated-to-mysql" ]; then
+    echo "  ${DC[*]} exec -T php php /app/bin/sqlite-to-mysql.php /data/arab.sqlite (переезд словаря)"
+  fi
   exit 0
 fi
 
@@ -102,7 +105,8 @@ else
 fi
 # Каталоги звука — до запуска контейнеров: иначе Docker создаст точку
 # монтирования nginx от root, и php (под uid владельца) не сможет в неё писать.
-mkdir -p "$ARAB_DATA_DIR/audio/native" "$ARAB_DATA_DIR/audio/tts"
+mkdir -p "$ARAB_DATA_DIR/audio/native" "$ARAB_DATA_DIR/audio/tts" "$ARAB_DATA_DIR/backup"
+chmod 700 "$ARAB_DATA_DIR/backup"
 
 echo "Step 6: контейнеры..."
 "${DC[@]}" up -d --build
@@ -121,6 +125,16 @@ done
 
 echo "Step 8: миграции..."
 "${DC[@]}" exec -T php php /app/bin/migrate.php
+
+# Первый деплой на MySQL переносит словарь из SQLite сам: перенос идёт одной
+# транзакцией со сверкой каждой строки и отказывается писать в непустую базу.
+# Метка — чтобы не пытаться снова; arab.sqlite остаётся как путь назад
+# (docs/deploy.md, «Откат переезда на MySQL»).
+if [ -f "$ARAB_DATA_DIR/arab.sqlite" ] && [ ! -f "$ARAB_DATA_DIR/.migrated-to-mysql" ]; then
+  echo "Step 8b: переезд словаря из SQLite в MySQL..."
+  "${DC[@]}" exec -T php php /app/bin/sqlite-to-mysql.php /data/arab.sqlite
+  date -u +%Y-%m-%dT%H:%M:%SZ > "$ARAB_DATA_DIR/.migrated-to-mysql"
+fi
 
 echo "Step 8a: ночные задачи в crontab..."
 # Добавляются по метке, существующие строки не трогаются. Проверка длины —
