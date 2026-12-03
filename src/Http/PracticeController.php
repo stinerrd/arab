@@ -105,7 +105,7 @@ final class PracticeController extends Controller
             'answer' => (int) $target['id'],
             'arabic' => $target['arabic'],
             'transliteration' => $target['transliteration'],
-            'audio' => $this->audioUrl($target),
+            ...$this->resultSound($target),
             'entryUrl' => '/entries/' . (int) $target['id'],
             // Под каждым вариантом — его перевод на язык вопроса.
             'glosses' => array_map(fn(array $o): array => [

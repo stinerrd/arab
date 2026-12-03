@@ -13,9 +13,11 @@ use PDO;
  */
 final class Stats
 {
+    /** @param string $audioLang звук какого языка считать: ar — слова, ru — перевода */
     public function __construct(
         private readonly PDO $pdo,
         private readonly ?string $ttsModel = null,
+        private readonly string $audioLang = 'ar',
     ) {
     }
 
@@ -58,17 +60,19 @@ final class Stats
             [],
         );
 
+        $ru = $this->audioLang === 'ru';
         $result['audio']['native'] = $this->count(
-            "SELECT COUNT(*) FROM entry e WHERE EXISTS (SELECT 1 FROM recording r WHERE r.entry_id = e.id AND r.target = 'arabic')",
-            [],
+            'SELECT COUNT(*) FROM entry e WHERE EXISTS (SELECT 1 FROM recording r WHERE r.entry_id = e.id AND r.target = ? AND r.audio IS NOT NULL)',
+            [$ru ? 'translation' : 'arabic'],
         );
-        [$missingSql, $missingParams] = Entries::withoutAudioSql($this->ttsModel);
+        [$missingSql, $missingParams] = Entries::withoutAudioSql($this->ttsModel, $this->audioLang);
         $result['audio']['missing'] = $this->count("SELECT COUNT(*) FROM entry e WHERE {$missingSql}", $missingParams);
         $result['audio']['synthesized'] = $result['total'] - $result['audio']['native'] - $result['audio']['missing'];
+        $column = $ru ? 'e.translation_ru' : 'e.arabic';
         $result['audio']['failed'] = $this->count(
             "SELECT COUNT(*) FROM entry e WHERE {$missingSql}
-               AND EXISTS (SELECT 1 FROM tts_failure f WHERE f.text = e.arabic)",
-            $missingParams,
+               AND EXISTS (SELECT 1 FROM tts_failure f WHERE f.text = {$column} AND f.lang = ?)",
+            [...$missingParams, $ru ? 'ru' : 'ar'],
         );
 
         return $result;

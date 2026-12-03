@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Arab\Http;
 
+use Arab\Audio\TtsCache;
 use Arab\I18n;
 use Arab\Config;
 use Arab\Dictionary\EntryFilter;
@@ -27,12 +28,21 @@ final class EntryController extends Controller
             }
         }
 
+        $ids = array_map(static fn(array $e): int => (int) $e['id'], $result['items']);
+        $texts = [];
+        foreach ($result['items'] as $e) {
+            $texts[] = [(string) $e['arabic'], null, TtsCache::AR];
+            $texts[] = [(string) $e['translation_ru'], null, TtsCache::RU];
+        }
+
         View::page('entries/index', 'Словарь', [
             'filter' => $filter,
             'entries' => $result['items'],
-            'recordingIds' => $this->recordings()->firstForEntries(array_map(static fn(array $e): int => (int) $e['id'], $result['items'])),
-            'ttsKeys' => $this->tts()->cached($texts = array_map(static fn(array $e): array => [(string) $e['arabic'], null], $result['items'])),
+            'recordingIds' => $this->recordings()->firstForEntries($ids),
+            'ruRecordingIds' => $this->recordings()->firstForEntries($ids, 'translation'),
+            'ttsKeys' => $this->tts()->cached($texts),
             'ttsFailed' => $this->tts()->failedOf($texts),
+            'studyLang' => $this->studyLang(),
             'total' => $result['total'],
             'categories' => $categories,
             'activeCategory' => $activeCategory,
@@ -77,6 +87,7 @@ final class EntryController extends Controller
             'sources' => $this->recordings()->sources(),
             'ttsKeys' => $this->tts()->cached($texts = $this->tts()->textsForEntry($id)),
             'ttsFailed' => $this->tts()->failedOf($texts),
+            'studyLang' => $this->studyLang(),
         ]);
     }
 

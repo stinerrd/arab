@@ -4,8 +4,8 @@
 #   docker compose exec php php bin/migrate.php
 #   docker compose exec php php vendor/bin/phpunit
 #
-# MySQL 8.0 — сервис db, как MySQL на хосте drepp.de. Его файлы — var/mysql,
-# звук — var/data/audio (var/ в .gitignore): данные лежат вне контейнеров.
+# MySQL 8.0 — сервис db, как MySQL на хосте drepp.de. Его файлы — var/mysql
+# (var/ в .gitignore): данные лежат вне контейнеров. Звук — в базе.
 # Вход в обход Authelia — ARAB_DEV_USER из .env.
 
 services:
@@ -37,7 +37,6 @@ services:
       ARAB_GEMINI_MODELS: ${ARAB_GEMINI_MODELS:-}
       ARAB_SUGGEST_DAILY_LIMIT: ${ARAB_SUGGEST_DAILY_LIMIT:-200}
       ARAB_TTS_MODEL: ${ARAB_TTS_MODEL:-}
-      ARAB_X_ACCEL: "1"
     volumes:
       - .:/app
       - ./var/data:/data
@@ -77,8 +76,6 @@ services:
     volumes:
       - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./public:/app/public:ro
-      # Только на чтение: пишет звук php, nginx отдаёт по X-Accel-Redirect.
-      - ./var/data/audio:/audio:ro
     depends_on: [php]
     networks: [arab]
 

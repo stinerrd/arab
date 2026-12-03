@@ -21,27 +21,32 @@ final class Entries
     /**
      * @param string|null $ttsModel модель синтеза для фильтра «без звука»:
      *     синтез другой модели кнопка 🔊 не играет. null — любая модель.
+     * @param string $audioLang чей звук ищет фильтр «без звука»: ar —
+     *     арабского слова, ru — русского перевода (изучаемый язык смотрящего)
      */
     public function __construct(
         private readonly PDO $pdo,
         private readonly Categories $categories,
         private readonly ?string $ttsModel = null,
+        private readonly string $audioLang = 'ar',
     ) {
     }
 
     /**
-     * Условие «у записи e нет звукового файла»: ни записи носителя, ни
-     * синтеза её арабского в кэше. Тогда 🔊 читает голосом браузера.
+     * Условие «у записи e нет звукового файла» на языке $lang: ни записи
+     * носителя, ни синтеза в кэше — для ar арабского слова, для ru русского
+     * перевода. Тогда 🔊 читает голосом браузера.
      *
      * @return array{string, list<string>} SQL и параметры
      */
-    public static function withoutAudioSql(?string $ttsModel): array
+    public static function withoutAudioSql(?string $ttsModel, string $lang = 'ar'): array
     {
-        $sql = "NOT EXISTS (SELECT 1 FROM recording r WHERE r.entry_id = e.id AND r.target = 'arabic')
-            AND NOT EXISTS (SELECT 1 FROM tts_cache t WHERE t.text = e.arabic AND t.style IS NULL"
+        [$target, $column] = $lang === 'ru' ? ['translation', 'e.translation_ru'] : ['arabic', 'e.arabic'];
+        $sql = "NOT EXISTS (SELECT 1 FROM recording r WHERE r.entry_id = e.id AND r.target = ? AND r.audio IS NOT NULL)
+            AND NOT EXISTS (SELECT 1 FROM tts_cache t WHERE t.text = {$column} AND t.lang = ? AND t.style IS NULL"
             . ($ttsModel !== null ? ' AND t.model = ?' : '') . ')';
 
-        return [$sql, $ttsModel !== null ? [$ttsModel] : []];
+        return [$sql, [$target, $lang === 'ru' ? 'ru' : 'ar', ...($ttsModel !== null ? [$ttsModel] : [])]];
     }
 
     /**
@@ -234,7 +239,7 @@ final class Entries
         }
 
         if ($filter->withoutAudio) {
-            [$sql, $sqlParams] = self::withoutAudioSql($this->ttsModel);
+            [$sql, $sqlParams] = self::withoutAudioSql($this->ttsModel, $this->audioLang);
             $where[] = $sql;
             array_push($params, ...$sqlParams);
         }

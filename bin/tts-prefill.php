@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 /**
- * Досинтезация звука для всего словаря, чего ещё нет в кэше. Ночью из cron.
+ * Досинтезация звука для всего словаря, чего ещё нет в кэше: арабский
+ * (слово, мн. число, варианты диалектов) и русский перевод. Ночью из cron.
  *
  *   php bin/tts-prefill.php                 до 300 текстов
  *   php bin/tts-prefill.php --limit 20
@@ -43,23 +44,23 @@ if ($key === null) {
     exit(0);
 }
 
-$cache = new TtsCache(Db::pdo(), Config::audioDir(), Config::ttsModel(), new Ffmpeg(), new GeminiSpeech($key, Config::ttsModel(), Config::sttModel()));
+$cache = new TtsCache(Db::pdo(), Config::ttsModel(), new Ffmpeg(), new GeminiSpeech($key, Config::ttsModel(), Config::sttModel()));
 $pending = $cache->pending($limit, $retry);
 $stats = [];
 $previousAttempts = 0;
 
-foreach ($pending as $i => [$text, $style]) {
+foreach ($pending as $i => [$text, $style, $lang]) {
     if ($dryRun) {
-        echo ($style ?? 'msa') . "\t{$text}\n";
+        echo ($lang === TtsCache::RU ? 'ru' : ($style ?? 'msa')) . "\t{$text}\n";
         continue;
     }
     if ($i > 0) {
         sleep(8 * max(1, $previousAttempts));
     }
-    $status = $cache->ensure($text, $style, time(), $retry);
+    $status = $cache->ensure($text, $style, time(), $retry, $lang);
     $previousAttempts = $cache->lastAttempts();
     $stats[$status] = ($stats[$status] ?? 0) + 1;
-    echo date('H:i:s') . " {$status}\t" . ($style ?? 'msa') . "\t{$text}\n";
+    echo date('H:i:s') . " {$status}\t" . ($lang === TtsCache::RU ? 'ru' : ($style ?? 'msa')) . "\t{$text}\n";
 }
 
 echo 'Итого: ' . count($pending) . ' ' . json_encode($stats, JSON_UNESCAPED_UNICODE) . "\n";

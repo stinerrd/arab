@@ -69,17 +69,45 @@ final class DbDump
         $create = $this->pdo->query("SHOW CREATE TABLE `{$table}`")->fetch(PDO::FETCH_NUM);
         fwrite($out, "DROP TABLE IF EXISTS `{$table}`;\n{$create[1]};\n");
 
-        $rows = $this->pdo->query("SELECT * FROM `{$table}`");
+        $binary = $this->binaryColumns($table);
 
-        while (($row = $rows->fetch(PDO::FETCH_ASSOC)) !== false) {
-            $values = array_map(fn(mixed $v): string => $this->literal($v), array_values($row));
-            fwrite($out, "INSERT INTO `{$table}` VALUES (" . implode(', ', $values) . ");\n");
+        // Без буфера: таблицы со звуком (BLOB) целиком в память не влезли бы.
+        // Пока строки читаются, других запросов на этом соединении нет.
+        $this->pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, false);
+
+        try {
+            $rows = $this->pdo->query("SELECT * FROM `{$table}`");
+
+            while (($row = $rows->fetch(PDO::FETCH_ASSOC)) !== false) {
+                $values = [];
+                foreach ($row as $column => $value) {
+                    $values[] = $this->literal($value, isset($binary[$column]));
+                }
+                fwrite($out, "INSERT INTO `{$table}` VALUES (" . implode(', ', $values) . ");\n");
+            }
+
+            $rows->closeCursor();
+        } finally {
+            $this->pdo->setAttribute(PDO::MYSQL_ATTR_USE_BUFFERED_QUERY, true);
         }
 
         fwrite($out, "\n");
     }
 
-    private function literal(mixed $value): string
+    /** @return array<string, true> колонки с байтами, а не текстом */
+    private function binaryColumns(string $table): array
+    {
+        $st = $this->pdo->prepare(
+            "SELECT COLUMN_NAME FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+                AND DATA_TYPE IN ('binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob')"
+        );
+        $st->execute([$table]);
+
+        return array_fill_keys($st->fetchAll(PDO::FETCH_COLUMN), true);
+    }
+
+    private function literal(mixed $value, bool $binary): string
     {
         return match (true) {
             $value === null => 'NULL',
@@ -87,7 +115,9 @@ final class DbDump
             is_float($value) => var_export($value, true),
             // Hex, а не quote(): копию не ломают ни кавычки, ни обратная
             // косая (её смысл зависит от sql_mode), ни перевод строки внутри
-            // значения.
+            // значения. BLOB — _binary: как _utf8mb4 байты звука не прошли
+            // бы проверку кодировки в строгом режиме.
+            $binary => "_binary X'" . bin2hex((string) $value) . "'",
             default => "_utf8mb4 X'" . bin2hex((string) $value) . "'",
         };
     }

@@ -41,8 +41,11 @@ v1 = этапы 0–2.
   `../drepp.de/docs/services.md`.
 - На сервере — шаги из `docs/deploy.md` (Authelia, клон, `.env`, ключ,
   секрет `ARAB_DEPLOY`, `DEPLOY_ENABLED=true`).
-- Бэкап базы: ночной `mysqldump` сервера (`mysql-backup.sh`, база `arab`),
-  записи носителей — `../drepp.de/backup/services-backup.sh`.
+- Бэкап базы: ночной `mysqldump` сервера (`mysql-backup.sh`, база `arab`) —
+  с миграции 006 в нём и весь звук (BLOB).
+- Звук в базе (миграция 006): после проверки переноса (`bin/audio-to-db.php`)
+  — новой миграцией `audio NOT NULL`, убрать `path`, удалить
+  `ARAB_DATA_DIR/audio` и секцию arab в `../drepp.de/backup/services-backup.sh`.
 
 ## 4. На слух и обратное направление
 

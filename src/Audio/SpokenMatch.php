@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Arab\Audio;
 
 use Arab\ArabicText;
+use Arab\Practice\Typing;
 
 /**
  * Совпадает ли услышанное с тем, что просили прочитать. Сравниваются только
@@ -14,6 +15,10 @@ use Arab\ArabicText;
  *
  * Латиница в услышанном — почти всегда зачитанная вслух инструкция; такая
  * запись не годится, даже если слово в ней есть.
+ *
+ * Русский сравнивается по Typing::formRu — как ответ в «напиши по-русски»:
+ * без регистра, ё = е, без знаков препинания; пробелы тоже не важны.
+ * Совпадать должно точно, как у литературного арабского.
  */
 final class SpokenMatch
 {
@@ -35,10 +40,16 @@ final class SpokenMatch
      *                      написания (ق → ء, ث → ت), поэтому допускается
      *                      небольшое расхождение
      */
-    public static function matches(string $expected, string $heard, bool $dialect): bool
+    public static function matches(string $expected, string $heard, bool $dialect, string $lang = 'ar'): bool
     {
         if (preg_match('/[A-Za-z]{3,}/', $heard) === 1) {
             return false;
+        }
+
+        if ($lang === 'ru') {
+            $a = self::russian($expected);
+
+            return $a !== '' && $a === self::russian($heard);
         }
 
         $a = self::letters($expected);
@@ -55,6 +66,11 @@ final class SpokenMatch
         $distance = self::distance(mb_str_split($a), mb_str_split($b));
 
         return $distance <= max(1, intdiv(mb_strlen($a), 4));
+    }
+
+    public static function russian(string $text): string
+    {
+        return str_replace(' ', '', Typing::formRu($text));
     }
 
     /**

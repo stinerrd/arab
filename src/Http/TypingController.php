@@ -156,7 +156,7 @@ final class TypingController extends Controller
             'answer_lang' => $this->studyLang(),
             'arabic' => $target['arabic'],
             'transliteration' => $target['transliteration'],
-            'audio' => $this->audioUrl($target),
+            ...$this->resultSound($target),
             'entryUrl' => '/entries/' . (int) $target['id'],
             'score' => $this->score(),
         ]);

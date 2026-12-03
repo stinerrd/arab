@@ -7,9 +7,13 @@ namespace Arab\Audio;
 use PDO;
 
 /**
- * Синтезированный звук по тексту. Ключ — sha256(модель, стиль, текст): правка
- * огласовок даёт новый ключ и новый звук, одинаковый текст в двух словах
- * синтезируется один раз.
+ * Синтезированный звук по тексту, mp3 в tts_cache.audio. Ключ —
+ * sha256(модель, стиль, текст[, язык]): правка огласовок даёт новый ключ и
+ * новый звук, одинаковый текст в двух словах синтезируется один раз.
+ *
+ * Язык (lang): ar — арабский (слово, мн. число, варианты диалектов, стиль —
+ * код диалекта), ru — русский перевод translation_ru (стиля нет). Текст
+ * везде — тройка [текст, стиль, язык]; язык можно опустить, тогда ar.
  *
  * Запись, не прошедшая самопроверку распознаванием, не сохраняется. Модель
  * недетерминирована: тот же текст со второго раза часто читается верно,
@@ -28,25 +32,55 @@ final class TtsCache
 
     private int $lastAttempts = 0;
 
+    public const AR = 'ar';
+    public const RU = 'ru';
+
     public function __construct(
         private readonly PDO $pdo,
-        private readonly string $audioDir,
         private readonly string $model,
         private readonly Ffmpeg $ffmpeg,
         private readonly ?Synthesizer $synthesizer = null,
     ) {
     }
 
-    public static function key(string $model, string $text, ?string $style): string
+    /**
+     * Язык входит в ключ только у русского: ключи арабского остались такими
+     * же, как до появления русского, и пересчитывать кэш не пришлось.
+     */
+    public static function key(string $model, string $text, ?string $style, string $lang = self::AR): string
     {
-        return hash('sha256', $model . "\0" . ($style ?? '') . "\0" . $text);
+        return hash('sha256', $model . "\0" . ($style ?? '') . "\0" . $text . ($lang === self::AR ? '' : "\0" . $lang));
+    }
+
+    /**
+     * Можно ли проверить синтез распознаванием. Русский с латиницей или
+     * цифрами (или без кириллицы вовсе) самопроверку не пройдёт никогда:
+     * латиница в услышанном — провал, цифры распознавание пишет словами.
+     * Такой текст не синтезируется — не тратить на него попытки и лимит.
+     */
+    public static function speakable(string $text, string $lang): bool
+    {
+        if ($lang !== self::RU) {
+            return true;
+        }
+
+        return preg_match('/[A-Za-z0-9]/', $text) !== 1 && SpokenMatch::russian($text) !== '';
+    }
+
+    /**
+     * Ключ текста в ответах cached() / failedOf(): "стиль|текст" для
+     * арабского, "ru|стиль|текст" для русского.
+     */
+    public static function ref(string $text, ?string $style = null, string $lang = self::AR): string
+    {
+        return ($lang === self::AR ? '' : $lang . '|') . ($style ?? '') . '|' . $text;
     }
 
     /**
      * Какие из текстов уже озвучены.
      *
-     * @param list<array{0: string, 1: ?string}> $texts [текст, стиль]
-     * @return array<string, string> ключ запроса "стиль|текст" => ключ кэша
+     * @param list<array{0: string, 1: ?string, 2?: string}> $texts [текст, стиль, язык]
+     * @return array<string, string> ref() => ключ кэша
      */
     public function cached(array $texts): array
     {
@@ -57,8 +91,8 @@ final class TtsCache
      * Какие из текстов не прошли самопроверку и звука не имеют: у них 🔊
      * играет голос браузера, и это стоит показать.
      *
-     * @param list<array{0: string, 1: ?string}> $texts [текст, стиль]
-     * @return array<string, string> ключ запроса "стиль|текст" => ключ кэша
+     * @param list<array{0: string, 1: ?string, 2?: string}> $texts [текст, стиль, язык]
+     * @return array<string, string> ref() => ключ кэша
      */
     public function failedOf(array $texts): array
     {
@@ -71,19 +105,27 @@ final class TtsCache
         return $this->lastAttempts;
     }
 
-    /** @return array<string, mixed>|null */
+    /** @return array<string, mixed>|null строка без самого звука */
     public function find(string $key): ?array
     {
-        $st = $this->pdo->prepare('SELECT * FROM tts_cache WHERE hash = ?');
+        $st = $this->pdo->prepare(
+            'SELECT hash, text, style, lang, model, bytes, duration_ms, transcript, created_at, last_used_at
+               FROM tts_cache WHERE hash = ?'
+        );
         $st->execute([$key]);
         $row = $st->fetch();
 
         return $row === false ? null : $row;
     }
 
-    public function absolutePath(array $row): string
+    /** Звук (mp3) или null — нет в кэше или старый файл ещё не перенесён в базу. */
+    public function audio(string $key): ?string
     {
-        return $this->audioDir . '/' . $row['path'];
+        $st = $this->pdo->prepare('SELECT audio FROM tts_cache WHERE hash = ? AND audio IS NOT NULL');
+        $st->execute([$key]);
+        $audio = $st->fetchColumn();
+
+        return is_string($audio) ? $audio : null;
     }
 
     public function touch(string $key, int $now): void
@@ -97,16 +139,17 @@ final class TtsCache
      *
      * @return string статус: cached | created | failed | skipped | error
      */
-    public function ensure(string $text, ?string $style, int $now, bool $retryFailed = false): string
+    public function ensure(string $text, ?string $style, int $now, bool $retryFailed = false, string $lang = self::AR): string
     {
         $this->lastAttempts = 0;
-        $key = self::key($this->model, $text, $style);
+        $style = $lang === self::AR ? $style : null;
+        $key = self::key($this->model, $text, $style, $lang);
 
         if ($this->find($key) !== null) {
             return 'cached';
         }
 
-        if (!$retryFailed && $this->failedRounds($key) >= self::MAX_FAILED_ROUNDS) {
+        if (!self::speakable($text, $lang) || (!$retryFailed && $this->failedRounds($key) >= self::MAX_FAILED_ROUNDS)) {
             return 'skipped';
         }
 
@@ -118,39 +161,48 @@ final class TtsCache
         do {
             $this->lastAttempts++;
             try {
-                $wav = $this->synthesizer->synthesize($text, $style);
-                $heard = $this->synthesizer->transcribe($wav);
+                $wav = $this->synthesizer->synthesize($text, $style, $lang);
+                $heard = $this->synthesizer->transcribe($wav, $lang);
             } catch (AudioException $e) {
                 error_log('arab: tts «' . $text . '»: ' . $e->getMessage());
 
                 return 'error';
             }
-            $ok = SpokenMatch::matches($text, $heard, $style !== null);
+            $ok = SpokenMatch::matches($text, $heard, $style !== null, $lang);
             $heardAll[] = $heard;
         } while (!$ok && $this->lastAttempts < self::ATTEMPTS);
 
         if (!$ok) {
-            $this->recordFailure($key, $text, 'услышано: ' . mb_substr(implode(' / ', $heardAll), 0, 300), $now);
+            $this->recordFailure($key, $text, $lang, 'услышано: ' . mb_substr(implode(' / ', $heardAll), 0, 300), $now);
 
             return 'failed';
         }
 
-        $relative = 'tts/' . substr($key, 0, 2) . '/' . $key . '.mp3';
-        $absolute = $this->audioDir . '/' . $relative;
         $wavFile = tempnam(sys_get_temp_dir(), 'arab-tts-');
+        $mp3File = $wavFile . '.mp3';
 
         try {
-            if (!is_dir(dirname($absolute))) {
-                mkdir(dirname($absolute), 0755, true);
-            }
             file_put_contents($wavFile, $wav);
-            $duration = $this->ffmpeg->toMp3($wavFile, $absolute);
+            $duration = $this->ffmpeg->toMp3($wavFile, $mp3File);
+            $audio = (string) file_get_contents($mp3File);
 
-            $this->pdo->prepare(
-                'INSERT INTO tts_cache (hash, text, style, model, path, bytes, duration_ms, transcript, created_at, last_used_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            $st = $this->pdo->prepare(
+                'INSERT INTO tts_cache (hash, text, style, lang, model, audio, bytes, duration_ms, transcript, created_at, last_used_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                  ON DUPLICATE KEY UPDATE hash = hash'
-            )->execute([$key, $text, $style, $this->model, $relative, (int) filesize($absolute), $duration, mb_substr($heard, 0, 500), $now, $now]);
+            );
+            $st->bindValue(1, $key);
+            $st->bindValue(2, $text);
+            $st->bindValue(3, $style);
+            $st->bindValue(4, $lang);
+            $st->bindValue(5, $this->model);
+            $st->bindValue(6, $audio, PDO::PARAM_LOB);
+            $st->bindValue(7, strlen($audio), PDO::PARAM_INT);
+            $st->bindValue(8, $duration, PDO::PARAM_INT);
+            $st->bindValue(9, mb_substr($heard, 0, 500));
+            $st->bindValue(10, $now, PDO::PARAM_INT);
+            $st->bindValue(11, $now, PDO::PARAM_INT);
+            $st->execute();
             $this->pdo->prepare('DELETE FROM tts_failure WHERE hash = ?')->execute([$key]);
         } catch (AudioException $e) {
             error_log('arab: tts «' . $text . '»: ' . $e->getMessage());
@@ -158,41 +210,48 @@ final class TtsCache
             return 'error';
         } finally {
             @unlink($wavFile);
+            @unlink($mp3File);
         }
 
         return 'created';
     }
 
     /**
-     * Что озвучивать у слова: само слово, мн. число, варианты диалектов.
+     * Что озвучивать у слова: само слово, мн. число, варианты диалектов и
+     * русский перевод.
      *
-     * @return list<array{0: string, 1: ?string}>
+     * @return list<array{0: string, 1: ?string, 2: string}>
      */
     public function textsForEntry(int $entryId): array
     {
         $st = $this->pdo->prepare(
-            'SELECT arabic AS text, NULL AS style, 0 AS part, 0 AS n FROM entry WHERE id = ?
-             UNION ALL SELECT plural, NULL, 1, 0 FROM entry WHERE id = ? AND plural IS NOT NULL
-             UNION ALL SELECT v.arabic, d.code, 2, v.id FROM entry_variant v
+            "SELECT arabic AS text, NULL AS style, 'ar' AS lang, 0 AS part, 0 AS n FROM entry WHERE id = ?
+             UNION ALL SELECT plural, NULL, 'ar', 1, 0 FROM entry WHERE id = ? AND plural IS NOT NULL
+             UNION ALL SELECT v.arabic, d.code, 'ar', 2, v.id FROM entry_variant v
                         JOIN dialect d ON d.id = v.dialect_id WHERE v.entry_id = ?
-             ORDER BY part, n'
+             UNION ALL SELECT translation_ru, NULL, 'ru', 3, 0 FROM entry WHERE id = ?
+             ORDER BY part, n"
         );
-        $st->execute([$entryId, $entryId, $entryId]);
+        $st->execute([$entryId, $entryId, $entryId, $entryId]);
 
-        return array_map(static fn(array $r): array => [(string) $r['text'], $r['style']], $st->fetchAll());
+        return array_map(static fn(array $r): array => [(string) $r['text'], $r['style'], (string) $r['lang']], $st->fetchAll());
     }
 
     /**
-     * Все тексты словаря без звука — для ночной досинтезации.
+     * Все тексты словаря без звука — для ночной досинтезации: сначала
+     * арабские, потом русские.
      *
-     * @return list<array{0: string, 1: ?string}>
+     * @return list<array{0: string, 1: ?string, 2: string}>
      */
     public function pending(int $limit, bool $retryFailed): array
     {
         $rows = $this->pdo->query(
-            "SELECT arabic AS text, NULL AS style FROM entry
-             UNION SELECT plural, NULL FROM entry WHERE plural IS NOT NULL
-             UNION SELECT v.arabic, d.code FROM entry_variant v JOIN dialect d ON d.id = v.dialect_id"
+            "SELECT text, style, lang FROM (
+                SELECT arabic AS text, NULL AS style, 'ar' AS lang FROM entry
+                UNION SELECT plural, NULL, 'ar' FROM entry WHERE plural IS NOT NULL
+                UNION SELECT v.arabic, d.code, 'ar' FROM entry_variant v JOIN dialect d ON d.id = v.dialect_id
+                UNION SELECT translation_ru, NULL, 'ru' FROM entry
+             ) t ORDER BY lang"
         )->fetchAll();
 
         $failed = [];
@@ -205,9 +264,9 @@ final class TtsCache
         $result = [];
 
         foreach ($rows as $row) {
-            $key = self::key($this->model, (string) $row['text'], $row['style']);
-            if (!isset($cached[$key]) && !isset($failed[$key])) {
-                $result[] = [(string) $row['text'], $row['style']];
+            $key = self::key($this->model, (string) $row['text'], $row['style'], (string) $row['lang']);
+            if (!isset($cached[$key]) && !isset($failed[$key]) && self::speakable((string) $row['text'], (string) $row['lang'])) {
+                $result[] = [(string) $row['text'], $row['style'], (string) $row['lang']];
                 if (count($result) >= $limit) {
                     break;
                 }
@@ -219,44 +278,34 @@ final class TtsCache
 
     /**
      * Звук текстов, которых в словаре больше нет и которые месяц не
-     * проигрывались, плюс файлы без строк.
+     * проигрывались.
      *
-     * @return int сколько файлов удалено
+     * @return int сколько строк удалено
      */
     public function collectGarbage(int $now, bool $dryRun = false): int
     {
         $removed = 0;
-        $st = $this->pdo->query('SELECT hash, text, style, model, path, last_used_at FROM tts_cache');
+        $st = $this->pdo->query('SELECT hash, text, style, lang, last_used_at FROM tts_cache');
 
         foreach ($st->fetchAll() as $row) {
-            $inDictionary = $this->stillUsed((string) $row['text'], $row['style']);
-            if ($inDictionary || (int) $row['last_used_at'] > $now - 30 * 86400) {
+            if ((int) $row['last_used_at'] > $now - 30 * 86400 || $this->stillUsed((string) $row['text'], $row['style'], (string) $row['lang'])) {
                 continue;
             }
             if (!$dryRun) {
                 $this->pdo->prepare('DELETE FROM tts_cache WHERE hash = ?')->execute([$row['hash']]);
-                @unlink($this->audioDir . '/' . $row['path']);
             }
             $removed++;
-        }
-
-        $known = array_flip($this->pdo->query('SELECT path FROM tts_cache')->fetchAll(PDO::FETCH_COLUMN));
-        foreach (glob($this->audioDir . '/tts/*/*.mp3') ?: [] as $file) {
-            $relative = substr($file, strlen($this->audioDir) + 1);
-            if (!isset($known[$relative]) && filemtime($file) < $now - 3600) {
-                if (!$dryRun) {
-                    unlink($file);
-                }
-                $removed++;
-            }
         }
 
         return $removed;
     }
 
-    private function stillUsed(string $text, ?string $style): bool
+    private function stillUsed(string $text, ?string $style, string $lang): bool
     {
-        if ($style === null) {
+        if ($lang === self::RU) {
+            $st = $this->pdo->prepare('SELECT 1 FROM entry WHERE translation_ru = ? LIMIT 1');
+            $st->execute([$text]);
+        } elseif ($style === null) {
             $st = $this->pdo->prepare('SELECT 1 FROM entry WHERE arabic = ? OR plural = ? LIMIT 1');
             $st->execute([$text, $text]);
         } else {
@@ -279,14 +328,16 @@ final class TtsCache
 
     /**
      * @param 'tts_cache'|'tts_failure' $table
-     * @param list<array{0: string, 1: ?string}> $texts
+     * @param list<array{0: string, 1: ?string, 2?: string}> $texts
      * @return array<string, string>
      */
     private function lookup(string $table, array $texts): array
     {
         $byKey = [];
-        foreach ($texts as [$text, $style]) {
-            $byKey[self::key($this->model, $text, $style)] = ($style ?? '') . '|' . $text;
+        foreach ($texts as $item) {
+            [$text, $style] = $item;
+            $lang = $item[2] ?? self::AR;
+            $byKey[self::key($this->model, $text, $style, $lang)] = self::ref($text, $style, $lang);
         }
 
         if ($byKey === []) {
@@ -305,11 +356,11 @@ final class TtsCache
         return $result;
     }
 
-    private function recordFailure(string $key, string $text, string $reason, int $now): void
+    private function recordFailure(string $key, string $text, string $lang, string $reason, int $now): void
     {
         $this->pdo->prepare(
-            'INSERT INTO tts_failure (hash, text, reason, attempts, failed_at) VALUES (?, ?, ?, 1, ?) AS new
+            'INSERT INTO tts_failure (hash, text, lang, reason, attempts, failed_at) VALUES (?, ?, ?, ?, 1, ?) AS new
              ON DUPLICATE KEY UPDATE reason = new.reason, attempts = tts_failure.attempts + 1, failed_at = new.failed_at'
-        )->execute([$key, $text, $reason, $now]);
+        )->execute([$key, $text, $lang, $reason, $now]);
     }
 }

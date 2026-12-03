@@ -2,12 +2,14 @@
 /**
  * @var array<string, mixed> $entry
  * @var list<array<string, mixed>> $dialects
- * @var array<string, list<array<string, mixed>>> $recordings 'arabic' | 'plural' | 'variant:<id>' => записи
+ * @var array<string, list<array<string, mixed>>> $recordings 'arabic' | 'plural' | 'translation' | 'variant:<id>' => записи
  * @var list<string> $sources
- * @var array<string, string> $ttsKeys "стиль|текст" => ключ кэша синтеза
- * @var array<string, string> $ttsFailed "стиль|текст" => не прошли самопроверку
+ * @var array<string, string> $ttsKeys TtsCache::ref() => ключ кэша синтеза
+ * @var array<string, string> $ttsFailed TtsCache::ref() => не прошли самопроверку
+ * @var string $studyLang ar | ru — у какого языка помечать «нет звука»
  */
 use Arab\ArabicText;
+use Arab\Audio\TtsCache;
 use Arab\Dictionary\Grammar;
 use Arab\I18n;
 use Arab\View;
@@ -17,7 +19,17 @@ foreach ($entry['variants'] as $variant) {
     $variantsByDialect[$variant['dialect_name']][] = $variant;
 }
 
-$firstRecording = static fn(string $key): ?int => isset($recordings[$key][0]) ? (int) $recordings[$key][0]['id'] : null;
+$firstRecording = static function (string $key) use ($recordings): ?int {
+    foreach ($recordings[$key] ?? [] as $recording) {
+        if ((bool) $recording['has_audio']) {
+            return (int) $recording['id'];
+        }
+    }
+
+    return null;
+};
+$markAr = $studyLang === 'ar';
+$ruRef = TtsCache::ref((string) $entry['translation_ru'], null, TtsCache::RU);
 
 $grammar = array_filter([
     $entry['part_of_speech'] !== null ? I18n::t(Grammar::PARTS_OF_SPEECH[$entry['part_of_speech']] ?? '') : null,
@@ -28,10 +40,10 @@ $grammar = array_filter([
 <article class="entry">
     <div class="entry-head">
         <p class="ar ar-big" lang="ar" dir="rtl"><?= View::e($entry['arabic']) ?></p>
-        <?php View::partial('partials/speak', ['text' => $entry['arabic'], 'lang' => null, 'recording' => $firstRecording('arabic'), 'tts' => $ttsKeys['|' . $entry['arabic']] ?? null, 'ttsFailed' => isset($ttsFailed['|' . $entry['arabic']])]); ?>
+        <?php View::partial('partials/speak', ['text' => $entry['arabic'], 'lang' => null, 'recording' => $firstRecording('arabic'), 'tts' => $ttsKeys['|' . $entry['arabic']] ?? null, 'ttsFailed' => isset($ttsFailed['|' . $entry['arabic']]), 'markMissing' => $markAr]); ?>
     </div>
 
-    <?php if ($firstRecording('arabic') === null && !isset($ttsKeys['|' . $entry['arabic']]) && isset($ttsFailed['|' . $entry['arabic']])): ?>
+    <?php if ($markAr && $firstRecording('arabic') === null && !isset($ttsKeys['|' . $entry['arabic']]) && isset($ttsFailed['|' . $entry['arabic']])): ?>
         <p class="hint"><?= View::t('Синтез этого слова не прошёл самопроверку — 🔊 читает его голосом браузера.') ?></p>
     <?php endif; ?>
 
@@ -43,7 +55,10 @@ $grammar = array_filter([
         <p class="translit"><?= View::e($entry['transliteration']) ?></p>
     <?php endif; ?>
 
-    <p class="translation" dir="auto"><?= View::e($entry['translation_ru']) ?></p>
+    <p class="translation" dir="auto">
+        <?= View::e($entry['translation_ru']) ?>
+        <?php View::partial('partials/speak', ['text' => $entry['translation_ru'], 'lang' => 'ru', 'recording' => $firstRecording('translation'), 'tts' => $ttsKeys[$ruRef] ?? null, 'ttsFailed' => isset($ttsFailed[$ruRef]), 'markMissing' => !$markAr]); ?>
+    </p>
     <?php if ($entry['translation_de'] !== null): ?>
         <p class="translation translation-de" lang="de"><?= View::e($entry['translation_de']) ?></p>
     <?php endif; ?>
@@ -64,7 +79,7 @@ $grammar = array_filter([
                 <dt><?= View::t('Мн. число') ?></dt>
                 <dd>
                     <span class="ar-inline" lang="ar" dir="rtl"><?= View::e($entry['plural']) ?></span>
-                    <?php View::partial('partials/speak', ['text' => $entry['plural'], 'lang' => null, 'recording' => $firstRecording('plural'), 'tts' => $ttsKeys['|' . $entry['plural']] ?? null, 'ttsFailed' => isset($ttsFailed['|' . $entry['plural']])]); ?>
+                    <?php View::partial('partials/speak', ['text' => $entry['plural'], 'lang' => null, 'recording' => $firstRecording('plural'), 'tts' => $ttsKeys['|' . $entry['plural']] ?? null, 'ttsFailed' => isset($ttsFailed['|' . $entry['plural']]), 'markMissing' => $markAr]); ?>
                 </dd>
             <?php endif; ?>
         </dl>
@@ -100,7 +115,7 @@ $grammar = array_filter([
             <?php foreach ($variants as $variant): ?>
                 <li>
                     <span class="ar-inline" lang="ar" dir="rtl"><?= View::e($variant['arabic']) ?></span>
-                    <?php View::partial('partials/speak', ['text' => $variant['arabic'], 'lang' => $variant['tts_lang'], 'recording' => $firstRecording('variant:' . (int) $variant['id']), 'tts' => $ttsKeys[$variant['dialect_code'] . '|' . $variant['arabic']] ?? null, 'ttsFailed' => isset($ttsFailed[$variant['dialect_code'] . '|' . $variant['arabic']])]); ?>
+                    <?php View::partial('partials/speak', ['text' => $variant['arabic'], 'lang' => $variant['tts_lang'], 'recording' => $firstRecording('variant:' . (int) $variant['id']), 'tts' => $ttsKeys[$variant['dialect_code'] . '|' . $variant['arabic']] ?? null, 'ttsFailed' => isset($ttsFailed[$variant['dialect_code'] . '|' . $variant['arabic']]), 'markMissing' => $markAr]); ?>
                     <?php if ($variant['transliteration'] !== null): ?>
                         <span class="translit"><?= View::e($variant['transliteration']) ?></span>
                     <?php endif; ?>

@@ -4,9 +4,9 @@
 #
 # Код монтируется из рабочей копии: деплой — это git pull. База — MySQL 8.0
 # на хосте (база arab, через host.docker.internal, как у stinercut-web), её
-# дампит ночной mysql-backup.sh сервера. Звук и копии перед миграциями — в
-# ARAB_DATA_DIR вне рабочей копии: git clean или пересоздание клона не должны
-# их уносить. Порт наружу не публикуется — только через Traefik.
+# дампит ночной mysql-backup.sh сервера — вместе со звуком (BLOB). Копии
+# перед миграциями — в ARAB_DATA_DIR вне рабочей копии: git clean или
+# пересоздание клона не должны их уносить. Порт наружу не публикуется — только через Traefik.
 
 services:
   php:
@@ -31,7 +31,6 @@ services:
       ARAB_GEMINI_MODELS: ${ARAB_GEMINI_MODELS:-}
       ARAB_SUGGEST_DAILY_LIMIT: ${ARAB_SUGGEST_DAILY_LIMIT:-200}
       ARAB_TTS_MODEL: ${ARAB_TTS_MODEL:-}
-      ARAB_X_ACCEL: "1"
     volumes:
       - .:/app:ro
       - ${ARAB_DATA_DIR:?set ARAB_DATA_DIR in .env}:/data
@@ -46,8 +45,6 @@ services:
     volumes:
       - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./public:/app/public:ro
-      # Только на чтение: пишет звук php, nginx отдаёт по X-Accel-Redirect.
-      - ${ARAB_DATA_DIR}/audio:/audio:ro
     depends_on: [php]
     networks: [arab, traefik]
     labels:

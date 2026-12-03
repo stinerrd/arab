@@ -29,16 +29,16 @@ final class StatsTest extends TestCase
         return $this->entries->create($author, EntryForm::fromPost(['kind' => 'word', 'arabic' => $arabic, 'translation_ru' => $ru] + $extra), $at);
     }
 
-    private function cacheTts(string $text, string $model, ?string $style = null): void
+    private function cacheTts(string $text, string $model, ?string $style = null, string $lang = 'ar'): void
     {
-        $this->pdo->prepare("INSERT INTO tts_cache (hash, text, style, model, path, bytes, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, 1, 1, 1)")
-            ->execute([hash('sha256', $model . $text . $style), $text, $style, $model, 'tts/' . bin2hex(random_bytes(4))]);
+        $this->pdo->prepare("INSERT INTO tts_cache (hash, text, style, lang, model, audio, bytes, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, 'x', 1, 1, 1)")
+            ->execute([hash('sha256', $model . $text . $style . $lang), $text, $style, $lang, $model]);
     }
 
     private function record(int $entryId, string $target = 'arabic'): void
     {
-        $this->pdo->prepare("INSERT INTO recording (entry_id, target, path, bytes, created_at) VALUES (?, ?, ?, 1, 1)")
-            ->execute([$entryId, $target, 'native/' . bin2hex(random_bytes(4))]);
+        $this->pdo->prepare("INSERT INTO recording (entry_id, target, audio, bytes, created_at) VALUES (?, ?, 'x', 1, 1)")
+            ->execute([$entryId, $target]);
     }
 
     public function testSummaryCountsKindsPartsOfSpeechAndAudio(): void
@@ -87,5 +87,32 @@ final class StatsTest extends TestCase
 
         self::assertNull(EntryFilter::fromQuery(['pos' => 'drop table'])->partOfSpeech);
         self::assertSame(['pos' => 'noun', 'audio' => 'none'], EntryFilter::fromQuery(['pos' => 'noun', 'audio' => 'none'])->params());
+    }
+
+    public function testRussianLearnerCountsRussianSound(): void
+    {
+        $book = $this->add('كِتَاب', 'книга');
+        $pen = $this->add('قَلَم', 'ручка');
+        $this->add('بَيْت', 'дом');
+        $this->add('كتب', 'писал');
+
+        $this->record($book);                          // арабская запись — не звук перевода
+        $this->record($pen, 'translation');
+        $this->cacheTts('дом', 'tts-a', null, 'ru');
+        $this->cacheTts('писал', 'tts-a');             // тот же текст, но как арабский — не русский звук
+        $this->pdo->exec("INSERT INTO tts_failure (hash, text, lang, reason, failed_at) VALUES ('k', 'писал', 'ru', 'x', 1)");
+        $this->pdo->exec("INSERT INTO tts_failure (hash, text, lang, reason, failed_at) VALUES ('l', 'книга', 'ar', 'x', 1)");
+
+        $s = (new Stats($this->pdo, 'tts-a', 'ru'))->summary(1000);
+        self::assertSame(['native' => 1, 'synthesized' => 1, 'missing' => 2, 'failed' => 1], $s['audio']);
+
+        $ar = (new Stats($this->pdo, 'tts-a'))->summary(1000);
+        self::assertSame(['native' => 1, 'synthesized' => 0, 'missing' => 3, 'failed' => 0], $ar['audio']);
+
+        $ruEntries = new Entries($this->pdo, new Categories($this->pdo), 'tts-a', 'ru');
+        $missing = array_column($ruEntries->search(EntryFilter::fromQuery(['audio' => 'none']))['items'], 'translation_ru');
+        self::assertEqualsCanonicalizing(['книга', 'писал'], $missing);
+        $missingAr = array_column($this->entries->search(EntryFilter::fromQuery(['audio' => 'none']))['items'], 'translation_ru');
+        self::assertEqualsCanonicalizing(['ручка', 'дом', 'писал'], $missingAr);
     }
 }

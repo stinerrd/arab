@@ -15,6 +15,7 @@ $targets = ['arabic' => I18n::t('Слово: {w}', ['w' => $entry['arabic']])];
 if ($entry['plural'] !== null) {
     $targets['plural'] = I18n::t('Мн. число: {w}', ['w' => $entry['plural']]);
 }
+$targets['translation'] = I18n::t('Перевод (по-русски): {w}', ['w' => $entry['translation_ru']]);
 foreach ($entry['variants'] as $variant) {
     $targets['variant:' . (int) $variant['id']] = $variant['dialect_name'] . ': ' . $variant['arabic'];
 }

@@ -105,6 +105,30 @@ final class MigratorTest extends TestCase
         self::assertSame('600', decoct(fileperms($file) & 0777));
     }
 
+    public function testDumpRestoresBinaryAudioByteForByte(): void
+    {
+        $audio = "\x00\xFF\xFEID3\x00" . random_bytes(2000) . "\xFF\xFE\x00";
+        $text = 'سِكِّين — нож';
+        $this->pdo->exec('CREATE TABLE b (id INT PRIMARY KEY, audio MEDIUMBLOB, label VARCHAR(50)) DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin');
+        $st = $this->pdo->prepare('INSERT INTO b VALUES (1, ?, ?)');
+        $st->bindValue(1, $audio, PDO::PARAM_LOB);
+        $st->bindValue(2, $text);
+        $st->execute();
+        $file = $this->dir . '/dump.sql';
+
+        (new DbDump($this->pdo))->write($file);
+        $this->pdo->exec('DROP TABLE b');
+
+        foreach (Migrator::statements((string) file_get_contents($file)) as $statement) {
+            $this->pdo->exec($statement);
+        }
+
+        $row = $this->pdo->query('SELECT audio, label FROM b WHERE id = 1')->fetch(PDO::FETCH_ASSOC);
+        self::assertSame(bin2hex($audio), bin2hex((string) $row['audio']));
+        self::assertSame($text, $row['label']);
+        self::assertSame(1, (int) $this->pdo->query('SELECT 1')->fetchColumn());
+    }
+
     public function testProjectMigrationsApplyToEmptyDatabase(): void
     {
         $migrator = new Migrator($this->pdo, dirname(__DIR__) . '/db/migrations');

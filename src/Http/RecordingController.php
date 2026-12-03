@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Arab\Http;
 
 use Arab\Audio\AudioException;
-use Arab\Config;
+use Arab\Audio\AudioResponse;
 use Arab\Session;
 use Arab\Text;
 use Arab\View;
@@ -76,41 +76,48 @@ final class RecordingController extends Controller
     /** Синтезированный звук по ключу кэша. Кэш общий, в словарь не пишет. */
     public function playTts(string $key): void
     {
-        $row = $this->tts()->find($key) ?? View::error(404, 'Звука нет.');
+        $audio = $this->tts()->audio($key) ?? View::error(404, 'Звука нет.');
         $this->tts()->touch($key, time());
-        $this->send($row['path'], $this->tts()->absolutePath($row));
+        $this->send($audio, $key);
     }
 
-    /**
-     * Отдача файла вошедшему пользователю. В Docker файл отдаёт nginx
-     * (X-Accel-Redirect → internal location /_audio/): он умеет Range, без
-     * которого Safari не играет звук. Путь в базе — случайное имя, файл
-     * неизменяем, поэтому кешируется навсегда.
-     */
+    /** Запись носителя. Словарь общий — слушать может любой вошедший. */
     public function play(int $id): void
     {
-        $recording = $this->recordings()->find($id) ?? View::error(404, 'Такой записи нет.');
-        $this->send($recording['path'], $this->recordings()->absolutePath($recording));
+        $audio = $this->recordings()->audio($id) ?? View::error(404, 'Такой записи нет.');
+        $this->send($audio, 'rec-' . $id);
     }
 
-    private function send(string $relative, string $file): never
+    /** Звук из базы с Range, ETag и кешем на год (AudioResponse). */
+    private function send(string $audio, string $etag): never
     {
-        header('Content-Type: audio/mpeg');
-        header('Cache-Control: private, max-age=31536000, immutable');
+        $plan = AudioResponse::plan(
+            strlen($audio),
+            $etag,
+            self::header('HTTP_RANGE'),
+            self::header('HTTP_IF_RANGE'),
+            self::header('HTTP_IF_NONE_MATCH'),
+        );
 
-        if (Config::xAccel()) {
-            header('X-Accel-Redirect: /_audio/' . $relative);
-
-            exit;
+        // Сессия могла выставить no-cache: кеш здесь решает Cache-Control.
+        header_remove('Pragma');
+        header_remove('Expires');
+        http_response_code($plan['status']);
+        foreach ($plan['headers'] as $name => $value) {
+            header($name . ': ' . $value);
         }
 
-        if (!is_file($file)) {
-            View::error(404, 'Файла записи нет.');
+        if ($plan['length'] > 0 && ($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'HEAD') {
+            echo substr($audio, $plan['offset'], $plan['length']);
         }
-
-        header('Content-Length: ' . filesize($file));
-        readfile($file);
 
         exit;
+    }
+
+    private static function header(string $name): ?string
+    {
+        $value = $_SERVER[$name] ?? null;
+
+        return is_string($value) && $value !== '' ? $value : null;
     }
 }

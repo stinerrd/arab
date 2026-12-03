@@ -38,6 +38,32 @@ final class SpokenMatchTest extends TestCase
         self::assertFalse(SpokenMatch::matches('سِكِّينَة', 'مرحبا بك', true));
     }
 
+    public function testRussianIgnoresCaseYoAndPunctuation(): void
+    {
+        self::assertTrue(SpokenMatch::matches('тёплый', 'Теплый.', false, 'ru'));
+        self::assertTrue(SpokenMatch::matches('кто-то', 'Кто то!', false, 'ru'));
+        self::assertTrue(SpokenMatch::matches('всё в порядке', 'Всё в порядке?', false, 'ru'));
+        self::assertTrue(SpokenMatch::matches('добро пожаловать', 'добро-пожаловать', false, 'ru'));
+    }
+
+    public function testRussianOtherWordFails(): void
+    {
+        self::assertFalse(SpokenMatch::matches('книга', 'книги', false, 'ru'));
+        self::assertFalse(SpokenMatch::matches('книга', '', false, 'ru'));
+        self::assertFalse(SpokenMatch::matches('книга', 'كتاب', false, 'ru'));
+        self::assertFalse(SpokenMatch::matches('123', '123', false, 'ru'));
+    }
+
+    public function testRussianInstructionReadAloudFails(): void
+    {
+        self::assertFalse(SpokenMatch::matches('книга', 'Say it in Russian: книга', false, 'ru'));
+    }
+
+    public function testArabicIsNotComparedAsRussian(): void
+    {
+        self::assertFalse(SpokenMatch::matches('книга', 'книга', false));
+    }
+
     public function testEmptyHeardFails(): void
     {
         self::assertFalse(SpokenMatch::matches('كتاب', '', false));

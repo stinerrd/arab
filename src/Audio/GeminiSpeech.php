@@ -33,8 +33,14 @@ final class GeminiSpeech implements Synthesizer
         return $this->ttsModel;
     }
 
-    public function synthesize(string $text, ?string $style): string
+    /**
+     * Русский читается без префикса, как литературный арабский: кириллицу
+     * модель узнаёт сама, а лишняя инструкция — лишний шанс, что её зачитают.
+     */
+    public function synthesize(string $text, ?string $style, string $lang = 'ar'): string
     {
+        $style = $lang === 'ar' ? $style : null;
+
         $data = $this->call($this->ttsModel, [
             'contents' => [['role' => 'user', 'parts' => [['text' => (self::STYLES[$style] ?? '') . $text]]]],
             'generationConfig' => ['responseModalities' => ['AUDIO']],
@@ -50,12 +56,16 @@ final class GeminiSpeech implements Synthesizer
         return $audio;
     }
 
-    public function transcribe(string $wav): string
+    public function transcribe(string $wav, string $lang = 'ar'): string
     {
+        $instruction = $lang === 'ru'
+            ? 'Transcribe exactly what is spoken. Russian speech in Cyrillic script; any non-Russian speech as is, in Latin script. No translation, no transliteration.'
+            : 'Transcribe exactly what is spoken. Arabic speech in Arabic script; any non-Arabic speech as is, in Latin script. No translation, no transliteration.';
+
         $data = $this->call($this->sttModel, [
             'contents' => [['role' => 'user', 'parts' => [
                 ['inlineData' => ['mimeType' => 'audio/wav', 'data' => base64_encode($wav)]],
-                ['text' => 'Transcribe exactly what is spoken. Arabic speech in Arabic script; any non-Arabic speech as is, in Latin script. No translation, no transliteration.'],
+                ['text' => $instruction],
             ]]],
             'generationConfig' => [
                 'responseMimeType' => 'application/json',

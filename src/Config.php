@@ -28,8 +28,9 @@ final class Config
     }
 
     /**
-     * Каталог данных вне рабочей копии: audio/native — записи носителей,
-     * audio/tts — кэш синтеза, backup/ — копии базы перед миграциями.
+     * Каталог данных вне рабочей копии: backup/ — копии базы перед
+     * миграциями. audio/ — звук до миграции 006 (теперь он в базе), его
+     * читает только bin/audio-to-db.php.
      */
     public static function dataDir(): string
     {
@@ -39,15 +40,6 @@ final class Config
     public static function audioDir(): string
     {
         return self::dataDir() . '/audio';
-    }
-
-    /**
-     * Отдавать звук через nginx (X-Accel-Redirect) — в Docker. Без nginx
-     * (`php -S`) файл читает сам PHP.
-     */
-    public static function xAccel(): bool
-    {
-        return self::env('ARAB_X_ACCEL', '0') === '1';
     }
 
     public static function baseUrl(): string

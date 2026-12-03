@@ -49,10 +49,13 @@ const Speech = (() => {
         }
     }
 
+    // Точный язык (ar-eg), иначе любой голос того же языка: ru → ru-RU,
+    // диалект без своего голоса → литературный арабский.
     function pick(lang) {
         const wanted = norm(lang);
+        const base = wanted.split('-')[0];
         return voices.find((v) => norm(v.lang) === wanted)
-            || voices.find((v) => norm(v.lang).startsWith('ar'));
+            || voices.find((v) => norm(v.lang).split('-')[0] === base);
     }
 
     function speak(text, lang) {
@@ -701,7 +704,8 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
         answerLink.href = json.entryUrl;
         translit.textContent = json.transliteration || '';
         speakButton.hidden = false;
-        speakButton.dataset.speak = json.arabic;
+        speakButton.dataset.speak = json.speak;
+        speakButton.dataset.lang = json.speak_lang;
         if (json.audio) {
             speakButton.dataset.audio = json.audio;
         } else {
@@ -1020,7 +1024,8 @@ document.querySelectorAll('[data-typing]').forEach((form) => {
         answerLink.href = json.entryUrl;
         translit.textContent = json.answer_lang === 'ar' ? (json.transliteration || '') : json.arabic;
         speakButton.hidden = false;
-        speakButton.dataset.speak = json.arabic;
+        speakButton.dataset.speak = json.speak;
+        speakButton.dataset.lang = json.speak_lang;
         if (json.audio) {
             speakButton.dataset.audio = json.audio;
         } else {

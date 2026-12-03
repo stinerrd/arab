@@ -7,6 +7,9 @@
  * @var int|null $recording id записи носителя — играется она, а не синтез
  * @var string|null $tts ключ кэша синтеза — если записи носителя нет
  * @var bool|null $ttsFailed синтез не прошёл самопроверку (уточняет подсказку)
+ * @var bool|null $markMissing красить ли кнопку без звука; по умолчанию да.
+ *     Нет — у кнопок не изучаемого языка (StudyLanguage): отсутствие звука
+ *     помечается только там, где смотрящему он нужен.
  */
 use Arab\I18n;
 use Arab\View;
@@ -15,7 +18,7 @@ use Arab\View;
 $recordingId = $recording ?? null;
 $audioUrl = $recordingId !== null ? '/audio/recordings/' . (int) $recordingId : (($tts ?? null) !== null ? '/audio/tts/' . $tts : null);
 // Нет звукового файла — кнопка красная: читает голос браузера, а он угадывает.
-$missing = $audioUrl === null;
+$missing = $audioUrl === null && ($markMissing ?? true);
 $class = $recordingId !== null ? ' speak-native' : ($missing ? ' speak-missing' : '');
 $title = match (true) {
     $recordingId !== null => I18n::t('Запись носителя'),

@@ -5,11 +5,14 @@
  * @var int $total
  * @var list<array<string, mixed>> $categories
  * @var array<string, mixed>|null $activeCategory
- * @var array<int, int> $recordingIds entry_id => id записи носителя
- * @var array<string, string> $ttsKeys "стиль|текст" => ключ кэша синтеза
- * @var array<string, string> $ttsFailed "стиль|текст" => не прошли самопроверку
+ * @var array<int, int> $recordingIds entry_id => id записи носителя (арабское слово)
+ * @var array<int, int> $ruRecordingIds entry_id => id записи русского перевода
+ * @var array<string, string> $ttsKeys TtsCache::ref() => ключ кэша синтеза
+ * @var array<string, string> $ttsFailed TtsCache::ref() => не прошли самопроверку
+ * @var string $studyLang ar | ru — у какого языка помечать «нет звука»
  */
 use Arab\ArabicText;
+use Arab\Audio\TtsCache;
 use Arab\Dictionary\Categories;
 use Arab\Dictionary\EntryFilter;
 use Arab\Dictionary\Grammar;
@@ -85,10 +88,12 @@ $pages = max(1, (int) ceil($total / EntryFilter::PAGE_SIZE));
             <li class="entry-row">
                 <div class="entry-ar">
                     <a class="ar" lang="ar" dir="rtl" href="/entries/<?= (int) $entry['id'] ?>"><?= View::e($entry['arabic']) ?></a>
-                    <?php View::partial('partials/speak', ['text' => $entry['arabic'], 'lang' => null, 'recording' => $recordingIds[(int) $entry['id']] ?? null, 'tts' => $ttsKeys['|' . $entry['arabic']] ?? null, 'ttsFailed' => isset($ttsFailed['|' . $entry['arabic']])]); ?>
+                    <?php View::partial('partials/speak', ['text' => $entry['arabic'], 'lang' => null, 'recording' => $recordingIds[(int) $entry['id']] ?? null, 'tts' => $ttsKeys['|' . $entry['arabic']] ?? null, 'ttsFailed' => isset($ttsFailed['|' . $entry['arabic']]), 'markMissing' => $studyLang === 'ar']); ?>
                 </div>
                 <div class="entry-main">
                     <a class="entry-translation" dir="auto" href="/entries/<?= (int) $entry['id'] ?>"><?= View::e($entry['translation_ru']) ?></a>
+                    <?php $ruRef = TtsCache::ref((string) $entry['translation_ru'], null, TtsCache::RU); ?>
+                    <?php View::partial('partials/speak', ['text' => $entry['translation_ru'], 'lang' => 'ru', 'recording' => $ruRecordingIds[(int) $entry['id']] ?? null, 'tts' => $ttsKeys[$ruRef] ?? null, 'ttsFailed' => isset($ttsFailed[$ruRef]), 'markMissing' => $studyLang === 'ru']); ?>
                     <?php if ($entry['transliteration'] !== null): ?>
                         <span class="translit"><?= View::e($entry['transliteration']) ?></span>
                     <?php endif; ?>

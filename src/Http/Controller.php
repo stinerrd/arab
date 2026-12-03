@@ -52,7 +52,7 @@ abstract class Controller
 
     protected function entries(): Entries
     {
-        return $this->entries ??= new Entries($this->pdo, $this->categories(), Config::ttsModel());
+        return $this->entries ??= new Entries($this->pdo, $this->categories(), Config::ttsModel(), $this->studyLang());
     }
 
     protected function variants(): Variants
@@ -62,7 +62,7 @@ abstract class Controller
 
     protected function recordings(): Recordings
     {
-        return $this->recordings ??= new Recordings($this->pdo, Config::audioDir(), new Ffmpeg());
+        return $this->recordings ??= new Recordings($this->pdo, new Ffmpeg());
     }
 
     protected function tts(): TtsCache
@@ -71,7 +71,6 @@ abstract class Controller
 
         return $this->tts ??= new TtsCache(
             $this->pdo,
-            Config::audioDir(),
             Config::ttsModel(),
             new Ffmpeg(),
             $key === null ? null : new GeminiSpeech($key, Config::ttsModel(), Config::sttModel()),
@@ -104,8 +103,8 @@ abstract class Controller
             set_time_limit(600);
 
             try {
-                foreach ($tts->textsForEntry($entryId) as [$text, $style]) {
-                    $tts->ensure($text, $style, time());
+                foreach ($tts->textsForEntry($entryId) as [$text, $style, $lang]) {
+                    $tts->ensure($text, $style, time(), false, $lang);
                 }
             } catch (\Throwable $e) {
                 error_log('arab: синтез после сохранения: ' . $e->getMessage());
@@ -114,21 +113,42 @@ abstract class Controller
     }
 
     /**
-     * Звук слова, как у кнопки 🔊: запись носителя, иначе синтез из кэша,
-     * иначе null — тогда браузер читает своим голосом.
+     * Звук слова (ar) или его русского перевода (ru), как у кнопки 🔊:
+     * запись носителя, иначе синтез из кэша, иначе null — тогда браузер
+     * читает своим голосом.
      *
      * @param array<string, mixed> $entry
      */
-    protected function audioUrl(array $entry): ?string
+    protected function audioUrl(array $entry, string $lang = TtsCache::AR): ?string
     {
-        $recording = $this->recordings()->firstForEntries([(int) $entry['id']])[(int) $entry['id']] ?? null;
+        $ru = $lang === TtsCache::RU;
+        $recording = $this->recordings()->firstForEntries([(int) $entry['id']], $ru ? 'translation' : 'arabic')[(int) $entry['id']] ?? null;
         if ($recording !== null) {
             return '/audio/recordings/' . $recording;
         }
 
-        $tts = $this->tts()->cached([[(string) $entry['arabic'], null]])['|' . $entry['arabic']] ?? null;
+        $text = (string) ($ru ? $entry['translation_ru'] : $entry['arabic']);
+        $tts = $this->tts()->cached([[$text, null, $lang]])[TtsCache::ref($text, null, $lang)] ?? null;
 
         return $tts !== null ? '/audio/tts/' . $tts : null;
+    }
+
+    /**
+     * 🔊 после ответа в упражнении — слово на изучаемом языке: учит арабский
+     * — арабское, учит русский — русский перевод.
+     *
+     * @param array<string, mixed> $entry
+     * @return array{speak: string, speak_lang: string, audio: ?string}
+     */
+    protected function resultSound(array $entry): array
+    {
+        $ru = $this->studyLang() === StudyLanguage::RU;
+
+        return [
+            'speak' => (string) ($ru ? $entry['translation_ru'] : $entry['arabic']),
+            'speak_lang' => $ru ? 'ru' : 'ar',
+            'audio' => $this->audioUrl($entry, $ru ? TtsCache::RU : TtsCache::AR),
+        ];
     }
 
     /**
