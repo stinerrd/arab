@@ -29,10 +29,9 @@ final class Stats
      *     partsOfSpeech — ключи Grammar::PARTS_OF_SPEECH и EntryFilter::POS_NONE,
      *     по убыванию; только непустые.
      */
-    public function summary(string $owner, int $now): array
+    public function summary(int $now): array
     {
-        $st = $this->pdo->prepare('SELECT kind, part_of_speech, arabic, created_at FROM entry WHERE owner = ?');
-        $st->execute([$owner]);
+        $st = $this->pdo->query('SELECT kind, part_of_speech, arabic, created_at FROM entry');
 
         $result = [
             'total' => 0, 'words' => 0, 'phrases' => 0, 'partsOfSpeech' => [],
@@ -53,23 +52,23 @@ final class Stats
         $counts = $result['partsOfSpeech'];
         uksort($result['partsOfSpeech'], static fn(string $a, string $b): int => [$counts[$b], $order[$a] ?? 99] <=> [$counts[$a], $order[$b] ?? 99]);
 
-        $result['categories'] = $this->count('SELECT COUNT(*) FROM category WHERE owner = ?', [$owner]);
+        $result['categories'] = $this->count('SELECT COUNT(*) FROM category', []);
         $result['uncategorized'] = $this->count(
-            'SELECT COUNT(*) FROM entry e WHERE e.owner = ? AND NOT EXISTS (SELECT 1 FROM entry_category ec WHERE ec.entry_id = e.id)',
-            [$owner],
+            'SELECT COUNT(*) FROM entry e WHERE NOT EXISTS (SELECT 1 FROM entry_category ec WHERE ec.entry_id = e.id)',
+            [],
         );
 
         $result['audio']['native'] = $this->count(
-            "SELECT COUNT(*) FROM entry e WHERE e.owner = ? AND EXISTS (SELECT 1 FROM recording r WHERE r.entry_id = e.id AND r.target = 'arabic')",
-            [$owner],
+            "SELECT COUNT(*) FROM entry e WHERE EXISTS (SELECT 1 FROM recording r WHERE r.entry_id = e.id AND r.target = 'arabic')",
+            [],
         );
         [$missingSql, $missingParams] = Entries::withoutAudioSql($this->ttsModel);
-        $result['audio']['missing'] = $this->count("SELECT COUNT(*) FROM entry e WHERE e.owner = ? AND {$missingSql}", [$owner, ...$missingParams]);
+        $result['audio']['missing'] = $this->count("SELECT COUNT(*) FROM entry e WHERE {$missingSql}", $missingParams);
         $result['audio']['synthesized'] = $result['total'] - $result['audio']['native'] - $result['audio']['missing'];
         $result['audio']['failed'] = $this->count(
-            "SELECT COUNT(*) FROM entry e WHERE e.owner = ? AND {$missingSql}
+            "SELECT COUNT(*) FROM entry e WHERE {$missingSql}
                AND EXISTS (SELECT 1 FROM tts_failure f WHERE f.text = e.arabic)",
-            [$owner, ...$missingParams],
+            $missingParams,
         );
 
         return $result;

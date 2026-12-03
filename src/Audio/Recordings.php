@@ -10,7 +10,7 @@ use PDO;
 /**
  * Записи носителей. Файл приводится к mp3 и кладётся под случайным именем в
  * audio/native/; строка в recording ссылается на него относительным путём.
- * Владелец — через запись словаря.
+ * Словарь общий: записи видят, добавляют и удаляют все пользователи.
  */
 final class Recordings
 {
@@ -25,29 +25,26 @@ final class Recordings
     }
 
     /** @return list<array<string, mixed>> */
-    public function forEntry(string $owner, int $entryId): array
+    public function forEntry(int $entryId): array
     {
         $st = $this->pdo->prepare(
             'SELECT r.*, v.arabic AS variant_arabic, d.name_ru AS dialect_name
                FROM recording r
-               JOIN entry e ON e.id = r.entry_id
                LEFT JOIN entry_variant v ON v.id = r.variant_id
                LEFT JOIN dialect d ON d.id = v.dialect_id
-              WHERE e.owner = ? AND r.entry_id = ?
+              WHERE r.entry_id = ?
               ORDER BY r.target, r.variant_id, r.id'
         );
-        $st->execute([$owner, $entryId]);
+        $st->execute([$entryId]);
 
         return $st->fetchAll();
     }
 
     /** @return array<string, mixed>|null */
-    public function find(string $owner, int $id): ?array
+    public function find(int $id): ?array
     {
-        $st = $this->pdo->prepare(
-            'SELECT r.* FROM recording r JOIN entry e ON e.id = r.entry_id WHERE e.owner = ? AND r.id = ?'
-        );
-        $st->execute([$owner, $id]);
+        $st = $this->pdo->prepare('SELECT * FROM recording WHERE id = ?');
+        $st->execute([$id]);
         $row = $st->fetch();
 
         return $row === false ? null : $row;
@@ -79,23 +76,18 @@ final class Recordings
      *
      * @return list<string>
      */
-    public function sources(string $owner): array
+    public function sources(): array
     {
-        $st = $this->pdo->prepare(
-            'SELECT r.source FROM recording r JOIN entry e ON e.id = r.entry_id
-              WHERE e.owner = ? AND r.source IS NOT NULL
-              GROUP BY r.source ORDER BY MAX(r.id) DESC LIMIT 20'
-        );
-        $st->execute([$owner]);
-
-        return $st->fetchAll(PDO::FETCH_COLUMN);
+        return $this->pdo->query(
+            'SELECT source FROM recording WHERE source IS NOT NULL
+              GROUP BY source ORDER BY MAX(id) DESC LIMIT 20'
+        )->fetchAll(PDO::FETCH_COLUMN);
     }
 
     /**
      * @throws AudioException с текстом для пользователя
      */
     public function add(
-        string $owner,
         int $entryId,
         string $target,
         ?int $variantId,
@@ -108,8 +100,8 @@ final class Recordings
             throw new AudioException('Неизвестно, к чему относится запись.');
         }
 
-        $st = $this->pdo->prepare('SELECT plural FROM entry WHERE owner = ? AND id = ?');
-        $st->execute([$owner, $entryId]);
+        $st = $this->pdo->prepare('SELECT plural FROM entry WHERE id = ?');
+        $st->execute([$entryId]);
         $entry = $st->fetch();
 
         if ($entry === false) {
@@ -169,9 +161,9 @@ final class Recordings
     }
 
     /** @return int|null id записи словаря или null, если записи нет */
-    public function delete(string $owner, int $id): ?int
+    public function delete(int $id): ?int
     {
-        $recording = $this->find($owner, $id);
+        $recording = $this->find($id);
 
         if ($recording === null) {
             return null;

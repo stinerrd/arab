@@ -98,6 +98,26 @@ function playAudio(url, fallback) {
 // Подсказка в упражнении: загаданное слово и его звук. Сервер отдаёт их
 // только по запросу и помечает вопрос «с подсказкой» — такой ответ не идёт в
 // счёт. Кнопка [data-hint-speak] — 🔊; запрос делается один раз на вопрос.
+// Текст на языке ar / ru: арабский — справа налево.
+function setLangText(element, text, lang) {
+    element.textContent = text;
+    element.lang = lang;
+    element.dir = lang === 'ar' ? 'rtl' : 'auto';
+}
+
+// 🔊 у вопроса на арабском — обычная кнопка озвучки; данные — из вопроса.
+function setPromptSpeak(button, q) {
+    if (!button) {
+        return;
+    }
+    button.dataset.speak = q.prompt;
+    if (q.prompt_audio) {
+        button.dataset.audio = q.prompt_audio;
+    } else {
+        delete button.dataset.audio;
+    }
+}
+
 function practiceHint(form, onStale) {
     const button = form.querySelector('[data-hint-speak]');
     let data = null;
@@ -141,12 +161,15 @@ function practiceHint(form, onStale) {
         }
     };
 
-    button.addEventListener('click', (event) => {
-        // Общий обработчик .speak не нужен: слова в кнопке ещё нет.
-        event.preventDefault();
-        event.stopPropagation();
-        load().then(play).catch(() => {});
-    });
+    // Нет кнопки — вопрос на арабском, его 🔊 обычная и подсказкой не считается.
+    if (button) {
+        button.addEventListener('click', (event) => {
+            // Общий обработчик .speak не нужен: слова в кнопке ещё нет.
+            event.preventDefault();
+            event.stopPropagation();
+            load().then(play).catch(() => {});
+        });
+    }
 
     return {
         load,
@@ -639,6 +662,7 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
     const score = part('score');
     const prompt = part('prompt');
     const promptDe = part('prompt-de');
+    const promptSpeak = part('prompt-speak');
     let busy = false;
     let answered = false;
 
@@ -666,9 +690,9 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
             button.disabled = true;
             button.classList.toggle('is-answer', id === json.answer);
             button.classList.toggle('is-wrong', id === json.chosen && !json.correct);
-            const translation = json.translations.find((t) => t.id === id);
+            const gloss = json.glosses.find((g) => g.id === id);
             const label = button.querySelector('.choice-translation');
-            label.textContent = translation ? translation.translation_ru : '';
+            setLangText(label, gloss ? gloss.text : '', json.glosses_lang);
             label.hidden = false;
         });
         verdict.textContent = json.correct ? (json.hinted ? t('Верно, с подсказкой') : t('Верно!')) : t('Неверно');
@@ -692,7 +716,8 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
     const renderQuestion = (q) => {
         token.value = q.token;
         hint.reset();
-        prompt.textContent = q.prompt;
+        setLangText(prompt, q.prompt, q.prompt_lang);
+        setPromptSpeak(promptSpeak, q);
         promptDe.textContent = q.translation_de || '';
         promptDe.hidden = !q.translation_de;
         options.replaceChildren(...q.options.map((option, i) => {
@@ -705,15 +730,13 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
             key.className = 'choice-key';
             key.setAttribute('aria-hidden', 'true');
             key.textContent = String(i + 1);
-            const arabic = document.createElement('span');
-            arabic.className = 'ar';
-            arabic.lang = 'ar';
-            arabic.dir = 'rtl';
-            arabic.textContent = option.arabic;
+            const text = document.createElement('span');
+            text.className = q.options_lang === 'ar' ? 'ar' : 'choice-text';
+            setLangText(text, option.text, q.options_lang);
             const translation = document.createElement('span');
             translation.className = 'choice-translation';
             translation.hidden = true;
-            button.append(key, arabic, translation);
+            button.append(key, text, translation);
             return button;
         }));
         showScore(q.score);
@@ -802,23 +825,41 @@ document.querySelectorAll('[data-choice]').forEach((form) => {
     });
 });
 
-// Экранная арабская клавиатура — стандартная раскладка (Arabic 101), ряды как
-// на физической: q…] / a…' / z…/ . Последний ряд — ذ (клавиша `), أ إ آ
-// (Shift+H, Shift+Y, Shift+N), пробел, стереть. Буквы — числовыми кодами:
-// правило проекта, иначе инструменты правки ломают невидимые символы.
-const ArabicKeyboard = (() => {
+// Экранная клавиатура изучаемого языка, ряды как на физической: q…] / a…' /
+// z…/ . Арабская — стандартная раскладка (Arabic 101), последний ряд — ذ
+// (клавиша `), أ إ آ (Shift+H, Shift+Y, Shift+N). Русская — ЙЦУКЕН, ё на
+// клавише `. Дальше пробел и стереть. Буквы — числовыми кодами: правило
+// проекта, иначе инструменты правки ломают невидимые символы.
+const Keyboard = (() => {
     const ch = (...codes) => String.fromCharCode(...codes);
-    // [код физической клавиши, коды символа]
-    const rows = [
-        [['KeyQ', 0x0636], ['KeyW', 0x0635], ['KeyE', 0x062B], ['KeyR', 0x0642], ['KeyT', 0x0641], ['KeyY', 0x063A],
-            ['KeyU', 0x0639], ['KeyI', 0x0647], ['KeyO', 0x062E], ['KeyP', 0x062D], ['BracketLeft', 0x062C], ['BracketRight', 0x062F]],
-        [['KeyA', 0x0634], ['KeyS', 0x0633], ['KeyD', 0x064A], ['KeyF', 0x0628], ['KeyG', 0x0644], ['KeyH', 0x0627],
-            ['KeyJ', 0x062A], ['KeyK', 0x0646], ['KeyL', 0x0645], ['Semicolon', 0x0643], ['Quote', 0x0637]],
-        [['KeyZ', 0x0626], ['KeyX', 0x0621], ['KeyC', 0x0624], ['KeyV', 0x0631], ['KeyB', 0x0644, 0x0627], ['KeyN', 0x0649],
-            ['KeyM', 0x0629], ['Comma', 0x0648], ['Period', 0x0632], ['Slash', 0x0638]],
-        [['Backquote', 0x0630], ['Shift+KeyH', 0x0623], ['Shift+KeyY', 0x0625], ['Shift+KeyN', 0x0622]],
-    ];
-    const byCode = new Map(rows.flat().map(([code, ...chars]) => [code, ch(...chars)]));
+    // язык => ряды [код физической клавиши, коды символа]; range — буквы
+    // этого языка, их от раскладки ОС пропускаем как есть.
+    const layouts = {
+        ar: {
+            range: [0x0600, 0x06FF],
+            rows: [
+                [['KeyQ', 0x0636], ['KeyW', 0x0635], ['KeyE', 0x062B], ['KeyR', 0x0642], ['KeyT', 0x0641], ['KeyY', 0x063A],
+                    ['KeyU', 0x0639], ['KeyI', 0x0647], ['KeyO', 0x062E], ['KeyP', 0x062D], ['BracketLeft', 0x062C], ['BracketRight', 0x062F]],
+                [['KeyA', 0x0634], ['KeyS', 0x0633], ['KeyD', 0x064A], ['KeyF', 0x0628], ['KeyG', 0x0644], ['KeyH', 0x0627],
+                    ['KeyJ', 0x062A], ['KeyK', 0x0646], ['KeyL', 0x0645], ['Semicolon', 0x0643], ['Quote', 0x0637]],
+                [['KeyZ', 0x0626], ['KeyX', 0x0621], ['KeyC', 0x0624], ['KeyV', 0x0631], ['KeyB', 0x0644, 0x0627], ['KeyN', 0x0649],
+                    ['KeyM', 0x0629], ['Comma', 0x0648], ['Period', 0x0632], ['Slash', 0x0638]],
+                [['Backquote', 0x0630], ['Shift+KeyH', 0x0623], ['Shift+KeyY', 0x0625], ['Shift+KeyN', 0x0622]],
+            ],
+        },
+        ru: {
+            range: [0x0400, 0x04FF],
+            rows: [
+                [['KeyQ', 0x0439], ['KeyW', 0x0446], ['KeyE', 0x0443], ['KeyR', 0x043A], ['KeyT', 0x0435], ['KeyY', 0x043D],
+                    ['KeyU', 0x0433], ['KeyI', 0x0448], ['KeyO', 0x0449], ['KeyP', 0x0437], ['BracketLeft', 0x0445], ['BracketRight', 0x044A]],
+                [['KeyA', 0x0444], ['KeyS', 0x044B], ['KeyD', 0x0432], ['KeyF', 0x0430], ['KeyG', 0x043F], ['KeyH', 0x0440],
+                    ['KeyJ', 0x043E], ['KeyK', 0x043B], ['KeyL', 0x0434], ['Semicolon', 0x0436], ['Quote', 0x044D]],
+                [['KeyZ', 0x044F], ['KeyX', 0x0447], ['KeyC', 0x0441], ['KeyV', 0x043C], ['KeyB', 0x0438], ['KeyN', 0x0442],
+                    ['KeyM', 0x044C], ['Comma', 0x0431], ['Period', 0x044E]],
+                [['Backquote', 0x0451]],
+            ],
+        },
+    };
 
     const insert = (input, text) => {
         input.setRangeText(text, input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, 'end');
@@ -847,17 +888,20 @@ const ArabicKeyboard = (() => {
         return button;
     };
 
-    const mount = (container, input) => {
-        rows.forEach((row, i) => {
+    const mount = (container, input, lang) => {
+        const layout = layouts[lang] || layouts.ar;
+        const byCode = new Map(layout.rows.flat().map(([code, ...chars]) => [code, ch(...chars)]));
+
+        layout.rows.forEach((row, i) => {
             const line = document.createElement('div');
             line.className = 'key-row';
             row.forEach(([, ...chars]) => {
                 const text = ch(...chars);
                 const button = key(text, () => insert(input, text));
-                button.lang = 'ar';
+                button.lang = lang;
                 line.append(button);
             });
-            if (i === rows.length - 1) {
+            if (i === layout.rows.length - 1) {
                 line.append(key(t('пробел'), () => insert(input, ' '), 'key-space'));
                 line.append(key('⌫', () => erase(input), 'key-erase'));
             }
@@ -866,11 +910,15 @@ const ArabicKeyboard = (() => {
         container.hidden = false;
 
         // Системная клавиатура на телефоне не нужна — есть экранная. Физическая
-        // на компьютере работает: с арабской раскладкой ОС — как есть, с
-        // латинской — клавиши переводятся по стандартной арабской раскладке.
+        // на компьютере работает: с раскладкой ОС изучаемого языка — как есть,
+        // с латинской — клавиши переводятся по экранной раскладке.
         input.inputMode = 'none';
         input.addEventListener('keydown', (event) => {
-            if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1 || (event.key.charCodeAt(0) >= 0x0600 && event.key.charCodeAt(0) <= 0x06FF)) {
+            if (event.ctrlKey || event.metaKey || event.altKey || event.key.length !== 1) {
+                return;
+            }
+            const code = event.key.charCodeAt(0);
+            if (code >= layout.range[0] && code <= layout.range[1]) {
                 return;
             }
             const text = byCode.get((event.shiftKey ? 'Shift+' : '') + event.code) ?? (event.shiftKey ? undefined : byCode.get(event.code));
@@ -902,26 +950,29 @@ document.querySelectorAll('[data-typing]').forEach((form) => {
     const score = part('score');
     const prompt = part('prompt');
     const promptDe = part('prompt-de');
+    const promptSpeak = part('prompt-speak');
     let busy = false;
     let solved = false;
 
     const keyboard = form.querySelector('[data-keyboard]');
-    ArabicKeyboard.mount(keyboard, input);
+    Keyboard.mount(keyboard, input, keyboard.dataset.keyboard || 'ar');
     const hintWord = form.querySelector('[data-hint-word]');
     const hint = practiceHint(form, () => loadNext());
 
-    // Клик по русскому слову показывает загаданное по-арабски, следующий — прячет.
+    // Клик по слову в вопросе показывает ответ, следующий — прячет.
     prompt.classList.add('hint-toggle');
     prompt.tabIndex = 0;
     prompt.setAttribute('role', 'button');
-    prompt.title = t('Показать слово по-арабски (подсказка)');
+    prompt.title = t('Показать ответ (подсказка)');
     const toggleHint = () => {
         if (!hintWord.hidden) {
             hintWord.hidden = true;
             return;
         }
         hint.load().then((h) => {
-            hintWord.textContent = h.arabic;
+            setLangText(hintWord, h.word, h.lang);
+            hintWord.classList.toggle('ar', h.lang === 'ar');
+            hintWord.classList.toggle('ar-big', h.lang === 'ar');
             hintWord.hidden = false;
         }).catch(() => {});
     };
@@ -964,9 +1015,10 @@ document.querySelectorAll('[data-typing]').forEach((form) => {
         keyboard.hidden = true;
         verdict.textContent = json.gaveUp ? t('Ответ') : (json.hinted ? t('Верно, с подсказкой') : t('Верно!'));
         verdict.className = 'choice-verdict ' + (json.gaveUp ? 'is-wrong' : 'is-right');
-        answerLink.textContent = json.arabic;
+        setLangText(answerLink, json.answer_text, json.answer_lang);
+        answerLink.classList.toggle('ar', json.answer_lang === 'ar');
         answerLink.href = json.entryUrl;
-        translit.textContent = json.transliteration || '';
+        translit.textContent = json.answer_lang === 'ar' ? (json.transliteration || '') : json.arabic;
         speakButton.hidden = false;
         speakButton.dataset.speak = json.arabic;
         if (json.audio) {
@@ -1002,7 +1054,8 @@ document.querySelectorAll('[data-typing]').forEach((form) => {
             hint.reset();
             hintWord.hidden = true;
             hintWord.textContent = '';
-            prompt.textContent = q.prompt;
+            setLangText(prompt, q.prompt, q.prompt_lang);
+            setPromptSpeak(promptSpeak, q);
             promptDe.textContent = q.translation_de || '';
             promptDe.hidden = !q.translation_de;
             input.value = '';

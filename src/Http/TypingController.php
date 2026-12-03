@@ -8,6 +8,7 @@ use Arab\I18n;
 use Arab\Practice\Queue;
 use Arab\Practice\Typing;
 use Arab\Session;
+use Arab\StudyLanguage;
 use Arab\View;
 use Random\Randomizer;
 
@@ -30,7 +31,10 @@ final class TypingController extends Controller
                 : View::json(['question' => $question]);
         }
 
-        View::page('practice/typing', 'Напиши по-арабски', ['question' => $question]);
+        View::page('practice/typing', $this->studyLang() === StudyLanguage::RU ? 'Напиши по-русски' : 'Напиши по-арабски', [
+            'question' => $question,
+            'lang' => $this->studyLang(),
+        ]);
     }
 
     public function check(): void
@@ -42,8 +46,8 @@ final class TypingController extends Controller
             $this->fail('Этот вопрос уже сменился — вот новый.', 409);
         }
 
-        $pool = $this->entries()->practicePool($this->owner);
-        $target = $this->entries()->find($this->owner, (int) $state['target']);
+        $pool = $this->entries()->practicePool();
+        $target = $this->entries()->find((int) $state['target']);
 
         if ($target === null) {
             unset($_SESSION[self::STATE]['token']);
@@ -60,13 +64,18 @@ final class TypingController extends Controller
         }
 
         $typed = (string) $this->postString('typed');
+        $lang = $this->studyLang();
 
-        if (Typing::form($typed) === '') {
+        if ($lang === StudyLanguage::RU && Typing::formRu($typed) === '') {
+            $this->fail('Набери слово русскими буквами.', 422);
+        }
+
+        if ($lang === StudyLanguage::AR && Typing::form($typed) === '') {
             $this->fail('Набери слово арабскими буквами.', 422);
         }
 
         $_SESSION[self::STATE]['attempts'] = (int) $state['attempts'] + 1;
-        $result = Typing::check($typed, Typing::accepted($pool, $target));
+        $result = Typing::check($typed, Typing::accepted($pool, $target, $lang), $lang);
 
         if ($result['correct']) {
             $this->finish($target, $state['attempts'] === 0 && !($state['hinted'] ?? false), false);
@@ -87,9 +96,9 @@ final class TypingController extends Controller
     }
 
     /**
-     * Подсказка: загаданное слово по-арабски и его звук. Только JSON — без
-     * JS подсказок нет. Взял подсказку — решённое не идёт в счёт «с первой
-     * попытки».
+     * Подсказка: ответ на изучаемом языке (word, lang) и звук арабского
+     * слова. Только JSON — без JS подсказок нет. Взял подсказку — решённое
+     * не идёт в счёт «с первой попытки».
      */
     public function hint(): void
     {
@@ -100,14 +109,19 @@ final class TypingController extends Controller
             View::json(['error' => 'Этот вопрос уже сменился.', 'stale' => true], 409);
         }
 
-        $target = $this->entries()->find($this->owner, (int) $state['target'])
+        $target = $this->entries()->find((int) $state['target'])
             ?? View::json(['error' => 'Слово из вопроса удалено.', 'stale' => true], 409);
 
         if (!($state['solved'] ?? false)) {
             $_SESSION[self::STATE]['hinted'] = true;
         }
 
-        View::json(['arabic' => $target['arabic'], 'audio' => $this->audioUrl($target)]);
+        View::json([
+            'word' => $this->studyLang() === StudyLanguage::RU ? $target['translation_ru'] : $target['arabic'],
+            'lang' => $this->studyLang(),
+            'arabic' => $target['arabic'],
+            'audio' => $this->audioUrl($target),
+        ]);
     }
 
     /** Вопрос решён: верно (с первой попытки или нет) или сдался. */
@@ -138,6 +152,8 @@ final class TypingController extends Controller
             'solved' => true,
             'gaveUp' => $gaveUp,
             'hinted' => (bool) ($_SESSION[self::STATE]['hinted'] ?? false),
+            'answer_text' => $this->studyLang() === StudyLanguage::RU ? $target['translation_ru'] : $target['arabic'],
+            'answer_lang' => $this->studyLang(),
             'arabic' => $target['arabic'],
             'transliteration' => $target['transliteration'],
             'audio' => $this->audioUrl($target),
@@ -156,15 +172,16 @@ final class TypingController extends Controller
         Session::start();
         $state = is_array($_SESSION[self::STATE] ?? null) ? $_SESSION[self::STATE] : [];
 
-        if (isset($state['token']) && !($state['solved'] ?? false)) {
-            $target = $this->entries()->find($this->owner, (int) $state['target']);
+        // Сменил изучаемый язык — вопрос из сессии был в другую сторону.
+        if (isset($state['token']) && !($state['solved'] ?? false) && ($state['lang'] ?? StudyLanguage::AR) === $this->studyLang()) {
+            $target = $this->entries()->find((int) $state['target']);
             if ($target !== null) {
                 return $this->render($state, $target);
             }
         }
 
-        $id = Typing::pick($this->entries()->practicePool($this->owner), $state['recent'] ?? [], new Randomizer());
-        $target = $id === null ? null : $this->entries()->find($this->owner, $id);
+        $id = Typing::pick($this->entries()->practicePool(), $state['recent'] ?? [], new Randomizer(), $this->studyLang());
+        $target = $id === null ? null : $this->entries()->find($id);
 
         if ($target === null) {
             return null;
@@ -172,6 +189,7 @@ final class TypingController extends Controller
 
         $_SESSION[self::STATE] = [
             'token' => bin2hex(random_bytes(8)),
+            'lang' => $this->studyLang(),
             'target' => $id,
             'attempts' => 0,
             'solved' => false,
@@ -186,12 +204,20 @@ final class TypingController extends Controller
         return $this->render($_SESSION[self::STATE], $target);
     }
 
+    /**
+     * Учит арабский — вопрос русский (с немецким переводом), 🔊 у него —
+     * подсказка. Учит русский — вопрос арабский, его звук открыт сразу.
+     */
     private function render(array $state, array $target): array
     {
+        $ru = $this->studyLang() === StudyLanguage::RU;
+
         return [
             'token' => $state['token'],
-            'prompt' => $target['translation_ru'],
-            'translation_de' => $target['translation_de'],
+            'prompt' => $ru ? $target['arabic'] : $target['translation_ru'],
+            'prompt_lang' => StudyLanguage::other($this->studyLang()),
+            'prompt_audio' => $ru ? $this->audioUrl($target) : null,
+            'translation_de' => $ru ? null : $target['translation_de'],
             'last' => $state['last'] ?? null,
             'score' => ['right' => (int) $state['right'], 'total' => (int) $state['total']],
         ];

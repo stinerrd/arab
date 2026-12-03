@@ -30,7 +30,7 @@ final class SuggestController extends Controller
                 $this->postString('arabic'),
                 $this->postString('translation_ru'),
                 $kind,
-                $this->categories()->all($this->owner),
+                $this->categories()->all(),
                 $this->variants()->dialects(),
             );
         } catch (SuggestException $e) {

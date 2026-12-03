@@ -131,17 +131,22 @@ final class ChoiceTest extends TestCase
         }
     }
 
-    public function testPoolAndFindManyAreOwnersOnly(): void
+    public function testPoolAndFindManyCoverAllAuthors(): void
     {
         $pdo = Database::migrated();
         $entries = new Entries($pdo, new Categories($pdo));
         $a = $entries->create('dimi', EntryForm::fromPost(['kind' => 'word', 'arabic' => 'كِتَاب', 'translation_ru' => 'книга']), 1000);
         $b = $entries->create('dimi', EntryForm::fromPost(['kind' => 'word', 'arabic' => 'قَلَم', 'translation_ru' => 'ручка']), 1000);
-        $c = $entries->create('other', EntryForm::fromPost(['kind' => 'word', 'arabic' => 'بَيْت', 'translation_ru' => 'дом']), 1000);
+        $c = $entries->create('douna', EntryForm::fromPost(['kind' => 'word', 'arabic' => 'بَيْت', 'translation_ru' => 'дом']), 1000);
 
-        self::assertSame([$a, $b], array_column($entries->practicePool('dimi'), 'id'));
-        self::assertSame('كتاب', $entries->practicePool('dimi')[0]['arabic_plain']);
-        self::assertSame([$b, $a], array_column($entries->findMany('dimi', [$b, $c, $a]), 'id'));
-        self::assertSame([], $entries->findMany('dimi', []));
+        self::assertSame([$a, $b, $c], array_column($entries->practicePool(), 'id'));
+        self::assertSame('كتاب', $entries->practicePool()[0]['arabic_plain']);
+        self::assertSame([$b, $c, $a], array_column($entries->findMany([$b, $c, 999999, $a]), 'id'));
+        self::assertSame([], $entries->findMany([]));
+    }
+
+    public function testTranslationKeyIgnoresCaseSpacesAndYo(): void
+    {
+        self::assertSame(Choice::translationKey('теплый'), Choice::translationKey(' Тёплый '));
     }
 }

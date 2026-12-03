@@ -51,7 +51,7 @@ final class RecordingsTest extends TestCase
     {
         $id = $this->add($this->tone(2, 'm4a'));
 
-        $recording = $this->recordings->find('dimi', $id);
+        $recording = $this->recordings->find($id);
         $file = $this->recordings->absolutePath($recording);
 
         self::assertMatchesRegularExpression('#^native/[0-9a-f]{2}/[0-9a-f]{32}\.mp3$#', $recording['path']);
@@ -69,7 +69,7 @@ final class RecordingsTest extends TestCase
 
         $id = $this->add($file);
 
-        self::assertLessThan(2000, (int) $this->recordings->find('dimi', $id)['duration_ms']);
+        self::assertLessThan(2000, (int) $this->recordings->find($id)['duration_ms']);
     }
 
     public function testTextFileIsRejected(): void
@@ -93,41 +93,41 @@ final class RecordingsTest extends TestCase
         $this->ffmpeg(['-f', 'lavfi', '-i', 'sine=frequency=440:duration=2', '-c:a', 'libopus', '-f', 'webm', 'pipe:1', '>', $file]);
 
         self::assertNull((new Ffmpeg())->probeDurationMs($file));
-        self::assertGreaterThan(1000, (int) $this->recordings->find('dimi', $this->add($file))['duration_ms']);
+        self::assertGreaterThan(1000, (int) $this->recordings->find($this->add($file))['duration_ms']);
     }
 
-    public function testForeignEntryIsRejected(): void
+    public function testMissingEntryIsRejected(): void
     {
         $this->expectException(AudioException::class);
-        $this->recordings->add('other', $this->entryId, 'arabic', null, $this->tone(1, 'wav'), null, null, 1000);
+        $this->recordings->add(999999, 'arabic', null, $this->tone(1, 'wav'), null, null, 1000);
     }
 
     public function testVariantMustBelongToEntry(): void
     {
         $other = $this->entries->create('dimi', EntryForm::fromPost(['kind' => 'word', 'arabic' => 'قلم', 'translation_ru' => 'ручка']), 1000);
         $variants = new Variants($this->pdo, $this->entries);
-        $variants->add('dimi', $other, ['dialect_id' => '1', 'arabic' => 'قلم'], 1000);
+        $variants->add($other, ['dialect_id' => '1', 'arabic' => 'قلم'], 1000);
         $variantId = (int) $this->pdo->query('SELECT id FROM entry_variant')->fetchColumn();
 
         $this->expectException(AudioException::class);
-        $this->recordings->add('dimi', $this->entryId, 'variant', $variantId, $this->tone(1, 'wav'), null, null, 1000);
+        $this->recordings->add($this->entryId, 'variant', $variantId, $this->tone(1, 'wav'), null, null, 1000);
     }
 
     public function testDeleteRemovesFile(): void
     {
         $id = $this->add($this->tone(1, 'wav'));
-        $file = $this->recordings->absolutePath($this->recordings->find('dimi', $id));
+        $file = $this->recordings->absolutePath($this->recordings->find($id));
 
-        self::assertNull($this->recordings->delete('other', $id));
-        self::assertSame($this->entryId, $this->recordings->delete('dimi', $id));
+        self::assertSame($this->entryId, $this->recordings->delete($id));
+        self::assertNull($this->recordings->delete($id));
         self::assertFileDoesNotExist($file);
     }
 
     public function testGarbageAfterEntryDeleteIsCollected(): void
     {
         $id = $this->add($this->tone(1, 'wav'));
-        $file = $this->recordings->absolutePath($this->recordings->find('dimi', $id));
-        $this->entries->delete('dimi', $this->entryId);
+        $file = $this->recordings->absolutePath($this->recordings->find($id));
+        $this->entries->delete($this->entryId);
         touch($file, 1000);
 
         self::assertSame(1, $this->recordings->collectGarbage(time(), true));
@@ -149,15 +149,15 @@ final class RecordingsTest extends TestCase
     {
         $first = $this->add($this->tone(1, 'wav'));
         $this->add($this->tone(1, 'wav'));
-        $this->recordings->add('dimi', $this->entryId, 'plural', null, $this->tone(1, 'wav'), null, null, 1000);
+        $this->recordings->add($this->entryId, 'plural', null, $this->tone(1, 'wav'), null, null, 1000);
 
         self::assertSame([$this->entryId => $first], $this->recordings->firstForEntries([$this->entryId]));
-        self::assertSame(['учитель'], $this->recordings->sources('dimi'));
+        self::assertSame(['учитель'], $this->recordings->sources());
     }
 
     private function add(string $file): int
     {
-        return $this->recordings->add('dimi', $this->entryId, 'arabic', null, $file, 'учитель', null, 1000);
+        return $this->recordings->add($this->entryId, 'arabic', null, $file, 'учитель', null, 1000);
     }
 
     private function tone(int $seconds, string $ext): string

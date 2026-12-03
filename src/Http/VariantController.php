@@ -13,7 +13,7 @@ final class VariantController extends Controller
     public function create(int $entryId): void
     {
         try {
-            $this->variants()->add($this->owner, $entryId, $this->post(), time());
+            $this->variants()->add($entryId, $this->post(), time());
             $this->synthesizeAfterResponse($entryId);
             Session::flash('Вариант добавлен.');
         } catch (DomainException $e) {
@@ -25,7 +25,7 @@ final class VariantController extends Controller
 
     public function edit(int $id): void
     {
-        $variant = $this->variants()->find($this->owner, $id) ?? View::error(404, 'Такого варианта нет.');
+        $variant = $this->variants()->find($id) ?? View::error(404, 'Такого варианта нет.');
 
         View::page('variants/edit', 'Вариант', [
             'variant' => $variant,
@@ -35,10 +35,10 @@ final class VariantController extends Controller
 
     public function update(int $id): void
     {
-        $variant = $this->variants()->find($this->owner, $id) ?? View::error(404, 'Такого варианта нет.');
+        $variant = $this->variants()->find($id) ?? View::error(404, 'Такого варианта нет.');
 
         try {
-            $this->variants()->update($this->owner, $id, $this->post(), time());
+            $this->variants()->update($id, $this->post(), time());
             $this->synthesizeAfterResponse((int) $variant['entry_id']);
             Session::flash('Вариант сохранён.');
         } catch (DomainException $e) {
@@ -51,7 +51,7 @@ final class VariantController extends Controller
 
     public function delete(int $id): void
     {
-        $entryId = $this->variants()->delete($this->owner, $id) ?? View::error(404, 'Такого варианта нет.');
+        $entryId = $this->variants()->delete($id) ?? View::error(404, 'Такого варианта нет.');
 
         Session::flash('Вариант удалён.');
         View::redirect('/entries/' . $entryId . '#variants');

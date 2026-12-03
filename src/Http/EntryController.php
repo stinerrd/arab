@@ -17,8 +17,8 @@ final class EntryController extends Controller
     public function index(): void
     {
         $filter = EntryFilter::fromQuery($_GET);
-        $result = $this->entries()->search($this->owner, $filter);
-        $categories = $this->categories()->all($this->owner);
+        $result = $this->entries()->search($filter);
+        $categories = $this->categories()->all();
 
         $activeCategory = null;
         foreach ($categories as $category) {
@@ -50,7 +50,7 @@ final class EntryController extends Controller
             }
         }
 
-        $preset = $this->categories()->ownedIds($this->owner, $preset);
+        $preset = $this->categories()->existingIds($preset);
         $this->renderForm(EntryForm::blank($preset, is_string($_GET['kind'] ?? null) ? $_GET['kind'] : 'word'), null, []);
     }
 
@@ -62,10 +62,10 @@ final class EntryController extends Controller
 
     public function show(int $id): void
     {
-        $entry = $this->entries()->find($this->owner, $id) ?? View::error(404, 'Такого слова нет.');
+        $entry = $this->entries()->find($id) ?? View::error(404, 'Такого слова нет.');
 
         $recordings = [];
-        foreach ($this->recordings()->forEntry($this->owner, $id) as $recording) {
+        foreach ($this->recordings()->forEntry($id) as $recording) {
             $key = $recording['target'] === 'variant' ? 'variant:' . $recording['variant_id'] : $recording['target'];
             $recordings[$key][] = $recording;
         }
@@ -74,30 +74,30 @@ final class EntryController extends Controller
             'entry' => $entry,
             'dialects' => $this->variants()->dialects(),
             'recordings' => $recordings,
-            'sources' => $this->recordings()->sources($this->owner),
-            'ttsKeys' => $this->tts()->cached($texts = $this->tts()->textsForEntry($this->owner, $id)),
+            'sources' => $this->recordings()->sources(),
+            'ttsKeys' => $this->tts()->cached($texts = $this->tts()->textsForEntry($id)),
             'ttsFailed' => $this->tts()->failedOf($texts),
         ]);
     }
 
     public function edit(int $id): void
     {
-        $entry = $this->entries()->find($this->owner, $id) ?? View::error(404, 'Такого слова нет.');
+        $entry = $this->entries()->find($id) ?? View::error(404, 'Такого слова нет.');
 
         $this->renderForm(EntryForm::fromEntry($entry), $id, []);
     }
 
     public function update(int $id): void
     {
-        $this->entries()->find($this->owner, $id) ?? View::error(404, 'Такого слова нет.');
+        $this->entries()->find($id) ?? View::error(404, 'Такого слова нет.');
 
         $this->save(EntryForm::fromPost($this->post()), $id);
     }
 
     public function delete(int $id): void
     {
-        $entry = $this->entries()->find($this->owner, $id) ?? View::error(404, 'Такого слова нет.');
-        $this->entries()->delete($this->owner, $id);
+        $entry = $this->entries()->find($id) ?? View::error(404, 'Такого слова нет.');
+        $this->entries()->delete($id);
 
         Session::flash(I18n::t('Удалено: {ar} — {ru}', ['ar' => $entry['arabic'], 'ru' => $entry['translation_ru']]));
         View::redirect('/entries');
@@ -112,7 +112,7 @@ final class EntryController extends Controller
         }
 
         if (!$form->confirmDuplicate) {
-            $duplicates = $this->entries()->duplicates($this->owner, (string) $form->values['arabic_plain'], (string) $form->values['kind'], $id);
+            $duplicates = $this->entries()->duplicates((string) $form->values['arabic_plain'], (string) $form->values['kind'], $id);
 
             if ($duplicates !== []) {
                 $this->renderForm($form, $id, $duplicates, 409);
@@ -123,9 +123,9 @@ final class EntryController extends Controller
 
         try {
             if ($id === null) {
-                $id = $this->entries()->create($this->owner, $form, time());
+                $id = $this->entries()->create($this->userName, $form, time());
             } else {
-                $this->entries()->update($this->owner, $id, $form, time());
+                $this->entries()->update($this->userName, $id, $form, time());
             }
         } catch (DomainException $e) {
             $this->renderForm($form->withError('categories', $e->getMessage()), $id, [], 422);
@@ -137,7 +137,7 @@ final class EntryController extends Controller
         $this->synthesizeAfterResponse($id);
         $this->translateCategoriesAfterResponse();
 
-        $entry = $this->entries()->find($this->owner, $id);
+        $entry = $this->entries()->find($id);
         Session::flash(I18n::t('Сохранено: {ar} — {ru}', ['ar' => $form->values['arabic'], 'ru' => $form->values['translation_ru']]));
 
         if ($this->postString('next') === 'new') {
@@ -160,7 +160,7 @@ final class EntryController extends Controller
     {
         foreach ($this->postedSuggestedVariants() as $variant) {
             try {
-                $this->variants()->add($this->owner, $entryId, [
+                $this->variants()->add($entryId, [
                     'dialect_id' => (string) ($variant['dialect_id'] ?? ''),
                     'arabic' => (string) ($variant['arabic'] ?? ''),
                     'transliteration' => is_string($variant['transliteration'] ?? null) ? $variant['transliteration'] : null,
@@ -202,7 +202,7 @@ final class EntryController extends Controller
             'form' => $form,
             'id' => $id,
             'duplicates' => $duplicates,
-            'categories' => $this->categories()->all($this->owner),
+            'categories' => $this->categories()->all(),
             'suggestEnabled' => Config::geminiApiKey() !== null,
             'suggestedVariants' => $this->postedSuggestedVariants(),
             'dialects' => $this->variants()->dialects(),

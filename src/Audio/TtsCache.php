@@ -168,16 +168,16 @@ final class TtsCache
      *
      * @return list<array{0: string, 1: ?string}>
      */
-    public function textsForEntry(string $owner, int $entryId): array
+    public function textsForEntry(int $entryId): array
     {
         $st = $this->pdo->prepare(
-            'SELECT arabic AS text, NULL AS style, 0 AS part, 0 AS n FROM entry WHERE owner = ? AND id = ?
-             UNION ALL SELECT plural, NULL, 1, 0 FROM entry WHERE owner = ? AND id = ? AND plural IS NOT NULL
-             UNION ALL SELECT v.arabic, d.code, 2, v.id FROM entry_variant v JOIN entry e ON e.id = v.entry_id
-                        JOIN dialect d ON d.id = v.dialect_id WHERE e.owner = ? AND e.id = ?
+            'SELECT arabic AS text, NULL AS style, 0 AS part, 0 AS n FROM entry WHERE id = ?
+             UNION ALL SELECT plural, NULL, 1, 0 FROM entry WHERE id = ? AND plural IS NOT NULL
+             UNION ALL SELECT v.arabic, d.code, 2, v.id FROM entry_variant v
+                        JOIN dialect d ON d.id = v.dialect_id WHERE v.entry_id = ?
              ORDER BY part, n'
         );
-        $st->execute([$owner, $entryId, $owner, $entryId, $owner, $entryId]);
+        $st->execute([$entryId, $entryId, $entryId]);
 
         return array_map(static fn(array $r): array => [(string) $r['text'], $r['style']], $st->fetchAll());
     }

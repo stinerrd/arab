@@ -8,14 +8,18 @@ use Arab\ArabicText;
 use Random\Randomizer;
 
 /**
- * Упражнение «напиши по-арабски»: русский перевод, слово набирается на
- * клавиатуре. Чистый PHP без базы.
+ * Упражнение «напиши слово» в обе стороны, по изучаемому языку
+ * (StudyLanguage). Чистый PHP без базы.
  *
- * Сравнение — по form(): без огласовок, أ إ آ = ا (ArabicText::plain), без
- * знаков препинания и лишних пробелов. Та марбута и алиф максура — разные
- * буквы, как и везде в проекте: ة вместо ه — ошибка.
+ * Учит арабский: дан русский перевод, набирается арабское. Сравнение — по
+ * form(): без огласовок, أ إ آ = ا (ArabicText::plain), без знаков
+ * препинания и лишних пробелов. Та марбута и алиф максура — разные буквы,
+ * как и везде в проекте: ة вместо ه — ошибка. Верны все записи с тем же
+ * переводом: «лук» — и بَصَل, и قَوْس.
  *
- * Верны все записи с тем же переводом: «лук» — и بَصَل, и قَوْس.
+ * Учит русский: дано арабское слово, набирается перевод. Сравнение — по
+ * formRu(): без регистра, ё = е, только кириллица и одиночные пробелы.
+ * Верны переводы всех записей с той же формой без огласовок (омографы).
  */
 final class Typing
 {
@@ -26,33 +30,54 @@ final class Typing
      * @param list<array{id: int, kind: string, arabic_plain: string, translation_ru: string}> $pool
      * @param list<int> $recent
      */
-    public static function pick(array $pool, array $recent, Randomizer $random): ?int
+    public static function pick(array $pool, array $recent, Randomizer $random, string $lang = 'ar'): ?int
     {
-        $words = array_values(array_filter($pool, static fn(array $e): bool => $e['kind'] === 'word' && self::form($e['arabic_plain']) !== ''));
+        $words = array_values(array_filter(
+            $pool,
+            static fn(array $e): bool => $e['kind'] === 'word' && self::answerForm($e, $lang) !== '',
+        ));
 
         return Queue::order($words, $recent, $random)[0]['id'] ?? null;
     }
 
     /**
-     * Ответы, которые засчитываются за $target: формы всех записей с тем же
-     * переводом, без повторов.
+     * Ответы, которые засчитываются за $target, без повторов. Учит арабский —
+     * арабские формы всех записей с тем же переводом; учит русский — переводы
+     * всех записей с той же арабской формой.
      *
      * @param list<array{id: int, arabic_plain: string, translation_ru: string}> $pool
      * @param array{arabic_plain: string, translation_ru: string} $target
      * @return list<string>
      */
-    public static function accepted(array $pool, array $target): array
+    public static function accepted(array $pool, array $target, string $lang = 'ar'): array
     {
-        $key = Choice::translationKey($target['translation_ru']);
-        $forms = [self::form($target['arabic_plain'])];
+        $forms = [self::answerForm($target, $lang)];
 
         foreach ($pool as $entry) {
-            if (Choice::translationKey($entry['translation_ru']) === $key) {
-                $forms[] = self::form($entry['arabic_plain']);
+            $same = $lang === 'ru'
+                ? $entry['arabic_plain'] === $target['arabic_plain']
+                : Choice::translationKey($entry['translation_ru']) === Choice::translationKey($target['translation_ru']);
+            if ($same) {
+                $forms[] = self::answerForm($entry, $lang);
             }
         }
 
         return array_values(array_unique(array_filter($forms, static fn(string $f): bool => $f !== '')));
+    }
+
+    /** Форма ответа записи на изучаемом языке. */
+    private static function answerForm(array $entry, string $lang): string
+    {
+        return $lang === 'ru' ? self::formRu($entry['translation_ru']) : self::form($entry['arabic_plain']);
+    }
+
+    /** Русская форма для сравнения: строчные, ё = е, только кириллица и одиночные пробелы. */
+    public static function formRu(string $text): string
+    {
+        $text = str_replace(mb_chr(0x0451), mb_chr(0x0435), mb_strtolower($text));
+        $letters = preg_replace('/[^\x{0430}-\x{044F}\s]+/u', ' ', $text) ?? '';
+
+        return trim(preg_replace('/\s+/u', ' ', $letters) ?? '');
     }
 
     /** Форма для сравнения: только арабские буквы и одиночные пробелы. */
@@ -69,12 +94,12 @@ final class Typing
      * лишние и где буквы не хватает. Пропущенная буква не называется — иначе
      * разбор подсказывал бы ответ.
      *
-     * @param list<string> $accepted формы верных ответов (form())
+     * @param list<string> $accepted формы верных ответов (form() или formRu())
      * @return array{correct: bool, letters: list<array{char: string, state: 'ok'|'wrong'|'extra'|'missing'}>}
      */
-    public static function check(string $typed, array $accepted): array
+    public static function check(string $typed, array $accepted, string $lang = 'ar'): array
     {
-        $typed = self::form($typed);
+        $typed = $lang === 'ru' ? self::formRu($typed) : self::form($typed);
 
         if (in_array($typed, $accepted, true)) {
             return ['correct' => true, 'letters' => []];

@@ -104,8 +104,8 @@ final class TtsCacheTest extends TestCase
         $this->pdo->exec("INSERT INTO entry_variant (entry_id, dialect_id, arabic, arabic_plain, created_at, updated_at)
                           SELECT {$id}, id, 'كْتَاب', 'كتاب', 1, 1 FROM dialect WHERE code = 'egy'");
 
-        self::assertSame([['كِتَاب', null], ['كُتُب', null], ['كْتَاب', 'egy']], $this->cache->textsForEntry('dimi', $id));
-        self::assertSame([], $this->cache->textsForEntry('other', $id));
+        self::assertSame([['كِتَاب', null], ['كُتُب', null], ['كْتَاب', 'egy']], $this->cache->textsForEntry($id));
+        self::assertSame([], $this->cache->textsForEntry($id + 1));
         self::assertCount(3, $this->cache->pending(10, false));
 
         $this->cache->ensure('كِتَاب', null, 1000);

@@ -23,7 +23,7 @@ final class Suggester
     }
 
     /**
-     * @param list<array{id: int|string, name_ru: ?string, name_ar: ?string}> $categories категории владельца
+     * @param list<array{id: int|string, name_ru: ?string, name_ar: ?string}> $categories категории словаря
      * @param list<array{id: int|string, code: string, name_ru: string}> $dialects
      * @return array<string, mixed>
      * @throws SuggestException

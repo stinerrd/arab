@@ -39,7 +39,6 @@ final class RecordingController extends Controller
             }
 
             $this->recordings()->add(
-                $this->owner,
                 $entryId,
                 $target,
                 $variantId,
@@ -68,7 +67,7 @@ final class RecordingController extends Controller
 
     public function delete(int $id): void
     {
-        $entryId = $this->recordings()->delete($this->owner, $id) ?? View::error(404, 'Такой записи нет.');
+        $entryId = $this->recordings()->delete($id) ?? View::error(404, 'Такой записи нет.');
 
         Session::flash('Запись удалена.');
         View::redirect('/entries/' . $entryId . '#recordings');
@@ -83,14 +82,14 @@ final class RecordingController extends Controller
     }
 
     /**
-     * Отдача файла после проверки владельца. В Docker файл отдаёт nginx
+     * Отдача файла вошедшему пользователю. В Docker файл отдаёт nginx
      * (X-Accel-Redirect → internal location /_audio/): он умеет Range, без
      * которого Safari не играет звук. Путь в базе — случайное имя, файл
      * неизменяем, поэтому кешируется навсегда.
      */
     public function play(int $id): void
     {
-        $recording = $this->recordings()->find($this->owner, $id) ?? View::error(404, 'Такой записи нет.');
+        $recording = $this->recordings()->find($id) ?? View::error(404, 'Такой записи нет.');
         $this->send($recording['path'], $this->recordings()->absolutePath($recording));
     }
 

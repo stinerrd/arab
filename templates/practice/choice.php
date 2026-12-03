@@ -4,10 +4,16 @@
  * вопросом. С JS (`app.js`, `[data-choice]`) проверка и следующий вопрос
  * идут через fetch, страница не перезагружается.
  *
- * @var array{token: string, prompt: string, translation_de: ?string, options: list<array{id: int, arabic: string}>, score: array{right: int, total: int}}|null $question
+ * Направление — по изучаемому языку ($lang): учит арабский — русское слово
+ * и арабские варианты, учит русский — наоборот.
+ *
+ * @var array{token: string, prompt: string, prompt_lang: string, prompt_audio: ?string, translation_de: ?string, options: list<array{id: int, text: string}>, options_lang: string, score: array{right: int, total: int}}|null $question
  * @var int $minimum
+ * @var string $lang
  */
 use Arab\View;
+
+$dir = static fn(string $l): string => $l === 'ar' ? 'rtl' : 'auto';
 ?>
 <div class="page-head">
     <h1><?= View::t('Выбери перевод') ?></h1>
@@ -24,8 +30,12 @@ use Arab\View;
         <p class="choice-score muted" data-choice-score><?= $question['score']['total'] > 0 ? View::t('Верно {right} из {total}', $question['score']) : '' ?></p>
 
         <p class="choice-prompt">
-            <span data-choice-prompt><?= View::e($question['prompt']) ?></span>
-            <button type="button" class="speak" data-hint-speak data-hint-url="/practice/choice/hint" aria-label="<?= View::t('Послушать слово — подсказка') ?>" title="<?= View::t('Послушать слово (подсказка)') ?>">🔊</button>
+            <span<?= $question['prompt_lang'] === 'ar' ? ' class="ar"' : '' ?> lang="<?= View::e($question['prompt_lang']) ?>" dir="<?= $dir($question['prompt_lang']) ?>" data-choice-prompt><?= View::e($question['prompt']) ?></span>
+            <?php if ($question['prompt_lang'] === 'ar'): ?>
+                <button type="button" class="speak" data-choice-prompt-speak data-lang="ar" data-speak="<?= View::e($question['prompt']) ?>"<?= $question['prompt_audio'] !== null ? ' data-audio="' . View::e($question['prompt_audio']) . '"' : '' ?> aria-label="<?= View::t('Озвучить') ?>" title="<?= View::t('Озвучить') ?>">🔊</button>
+            <?php else: ?>
+                <button type="button" class="speak" data-hint-speak data-hint-url="/practice/choice/hint" aria-label="<?= View::t('Послушать слово — подсказка') ?>" title="<?= View::t('Послушать слово (подсказка)') ?>">🔊</button>
+            <?php endif; ?>
         </p>
         <p class="choice-prompt-de muted" data-choice-prompt-de lang="de"<?= $question['translation_de'] === null ? ' hidden' : '' ?>><?= View::e($question['translation_de'] ?? '') ?></p>
 
@@ -33,7 +43,7 @@ use Arab\View;
             <?php foreach ($question['options'] as $i => $option): ?>
                 <button type="submit" class="choice-option" name="answer" value="<?= (int) $option['id'] ?>">
                     <span class="choice-key" aria-hidden="true"><?= $i + 1 ?></span>
-                    <span class="ar" lang="ar" dir="rtl"><?= View::e($option['arabic']) ?></span>
+                    <span class="<?= $question['options_lang'] === 'ar' ? 'ar' : 'choice-text' ?>" lang="<?= View::e($question['options_lang']) ?>" dir="<?= $dir($question['options_lang']) ?>"><?= View::e($option['text']) ?></span>
                     <span class="choice-translation" hidden></span>
                 </button>
             <?php endforeach; ?>

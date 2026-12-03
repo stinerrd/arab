@@ -8,6 +8,7 @@ use Arab\I18n;
 use Arab\Practice\Choice;
 use Arab\Practice\Queue;
 use Arab\Session;
+use Arab\StudyLanguage;
 use Arab\View;
 use Random\Randomizer;
 
@@ -23,8 +24,9 @@ final class PracticeController extends Controller
     public function index(): void
     {
         View::page('practice/index', 'Практика', [
-            'words' => count($this->entries()->practicePool($this->owner)),
+            'words' => count($this->entries()->practicePool()),
             'minimum' => Choice::OPTIONS,
+            'lang' => $this->studyLang(),
         ]);
     }
 
@@ -42,6 +44,7 @@ final class PracticeController extends Controller
         View::page('practice/choice', 'Выбери перевод', [
             'question' => $question,
             'minimum' => Choice::OPTIONS,
+            'lang' => $this->studyLang(),
         ]);
     }
 
@@ -60,7 +63,7 @@ final class PracticeController extends Controller
             $this->fail('Такого варианта в вопросе нет.', 422);
         }
 
-        $options = $this->entries()->findMany($this->owner, $state['options']);
+        $options = $this->entries()->findMany($state['options']);
         $target = null;
         foreach ($options as $option) {
             if ((int) $option['id'] === $state['target']) {
@@ -104,7 +107,12 @@ final class PracticeController extends Controller
             'transliteration' => $target['transliteration'],
             'audio' => $this->audioUrl($target),
             'entryUrl' => '/entries/' . (int) $target['id'],
-            'translations' => array_map(static fn(array $o): array => ['id' => (int) $o['id'], 'translation_ru' => $o['translation_ru']], $options),
+            // Под каждым вариантом — его перевод на язык вопроса.
+            'glosses' => array_map(fn(array $o): array => [
+                'id' => (int) $o['id'],
+                'text' => $this->studyLang() === StudyLanguage::RU ? $o['arabic'] : $o['translation_ru'],
+            ], $options),
+            'glosses_lang' => StudyLanguage::other($this->studyLang()),
             'score' => $this->score(),
         ]);
     }
@@ -123,7 +131,7 @@ final class PracticeController extends Controller
             View::json(['error' => 'Этот вопрос уже сменился.', 'stale' => true], 409);
         }
 
-        $target = $this->entries()->find($this->owner, (int) $state['target'])
+        $target = $this->entries()->find((int) $state['target'])
             ?? View::json(['error' => 'Слово из вопроса удалено.', 'stale' => true], 409);
 
         if (($state['answered'] ?? null) === null) {
@@ -136,21 +144,22 @@ final class PracticeController extends Controller
     /**
      * Вопрос из сессии, пока на него не ответили; иначе — новый.
      *
-     * @return array{token: string, prompt: string, translation_de: ?string, options: list<array{id: int, arabic: string}>, score: array{right: int, total: int}}|null
+     * @return array{token: string, prompt: string, prompt_lang: string, prompt_audio: ?string, translation_de: ?string, options: list<array{id: int, text: string}>, options_lang: string, score: array{right: int, total: int}}|null
      */
     private function currentQuestion(): ?array
     {
         Session::start();
         $state = is_array($_SESSION[self::STATE] ?? null) ? $_SESSION[self::STATE] : [];
 
-        if (isset($state['token']) && ($state['answered'] ?? null) === null) {
+        // Сменил изучаемый язык — вопрос из сессии был в другую сторону.
+        if (isset($state['token']) && ($state['answered'] ?? null) === null && ($state['lang'] ?? StudyLanguage::AR) === $this->studyLang()) {
             $question = $this->render($state);
             if ($question !== null) {
                 return $question;
             }
         }
 
-        $built = Choice::build($this->entries()->practicePool($this->owner), $state['recent'] ?? [], new Randomizer());
+        $built = Choice::build($this->entries()->practicePool(), $state['recent'] ?? [], new Randomizer());
 
         if ($built === null) {
             return null;
@@ -158,6 +167,7 @@ final class PracticeController extends Controller
 
         $_SESSION[self::STATE] = [
             'token' => bin2hex(random_bytes(8)),
+            'lang' => $this->studyLang(),
             'target' => $built['target'],
             'options' => $built['options'],
             'answered' => null,
@@ -173,7 +183,7 @@ final class PracticeController extends Controller
     /** null — слово из вопроса успели удалить. */
     private function render(array $state): ?array
     {
-        $options = $this->entries()->findMany($this->owner, $state['options']);
+        $options = $this->entries()->findMany($state['options']);
 
         if (count($options) !== count($state['options'])) {
             return null;
@@ -181,11 +191,18 @@ final class PracticeController extends Controller
 
         $target = array_values(array_filter($options, static fn(array $o): bool => (int) $o['id'] === $state['target']))[0];
 
+        // Учит арабский — русское слово и арабские варианты, 🔊 у слова —
+        // подсказка. Учит русский — наоборот, звук арабского слова открыт.
+        $ru = $this->studyLang() === StudyLanguage::RU;
+
         return [
             'token' => $state['token'],
-            'prompt' => $target['translation_ru'],
-            'translation_de' => $target['translation_de'],
-            'options' => array_map(static fn(array $o): array => ['id' => (int) $o['id'], 'arabic' => $o['arabic']], $options),
+            'prompt' => $ru ? $target['arabic'] : $target['translation_ru'],
+            'prompt_lang' => StudyLanguage::other($this->studyLang()),
+            'prompt_audio' => $ru ? $this->audioUrl($target) : null,
+            'translation_de' => $ru ? null : $target['translation_de'],
+            'options' => array_map(static fn(array $o): array => ['id' => (int) $o['id'], 'text' => $ru ? $o['translation_ru'] : $o['arabic']], $options),
+            'options_lang' => $this->studyLang(),
             'score' => ['right' => (int) $state['right'], 'total' => (int) $state['total']],
         ];
     }

@@ -264,6 +264,11 @@ main {
     font-size: 2rem;
 }
 
+/* Учит русский: поле ответа крупно, как арабское. */
+.ru-input-big {
+    font-size: 1.5rem;
+}
+
 /* Кнопки и поля */
 
 button,
@@ -857,6 +862,10 @@ p.translit {
 .choice-option .ar {
     font-size: 2rem;
     line-height: 1.7;
+}
+
+.choice-option .choice-text {
+    font-size: 1.3rem;
 }
 
 .choice-option:not(:disabled):hover {

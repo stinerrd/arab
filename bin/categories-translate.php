@@ -26,27 +26,23 @@ if ($key === null) {
 
 $categories = new Categories(Db::pdo());
 $translator = new CategoryTranslator(new Gemini($key, Config::geminiModels()));
-$owners = Db::pdo()->query('SELECT DISTINCT owner FROM category WHERE name_ar IS NULL AND name_ru IS NOT NULL')->fetchAll(PDO::FETCH_COLUMN);
-
-foreach ($owners as $owner) {
-    $missing = $categories->missingArabic($owner);
-    $names = $translator->translate(array_column($missing, 'name_ru'));
+$missing = $categories->missingArabic();
+$names = $translator->translate(array_column($missing, 'name_ru'));
+foreach ($missing as $category) {
+    echo ($dryRun ? '[DRY] ' : '') . $category['name_ru'] . ' → ' . ($names[$category['name_ru']] ?? '—') . "\n";
+}
+if (!$dryRun) {
+    // Перевод уже есть — второй запрос к модели не нужен.
+    $done = 0;
     foreach ($missing as $category) {
-        echo ($dryRun ? '[DRY] ' : '') . $category['name_ru'] . ' → ' . ($names[$category['name_ru']] ?? '—') . "\n";
-    }
-    if (!$dryRun) {
-        // Перевод уже есть — второй запрос к модели не нужен.
-        $done = 0;
-        foreach ($missing as $category) {
-            if (isset($names[$category['name_ru']])) {
-                try {
-                    $categories->update($owner, (int) $category['id'], $category['name_ru'], $names[$category['name_ru']]);
-                    $done++;
-                } catch (DomainException $e) {
-                    echo "  пропуск «{$category['name_ru']}»: {$e->getMessage()}\n";
-                }
+        if (isset($names[$category['name_ru']])) {
+            try {
+                $categories->update((int) $category['id'], $category['name_ru'], $names[$category['name_ru']]);
+                $done++;
+            } catch (DomainException $e) {
+                echo "  пропуск «{$category['name_ru']}»: {$e->getMessage()}\n";
             }
         }
-        echo "Записано: {$done} из " . count($missing) . "\n";
     }
+    echo "Записано: {$done} из " . count($missing) . "\n";
 }

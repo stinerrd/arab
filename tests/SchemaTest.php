@@ -86,16 +86,23 @@ final class SchemaTest extends TestCase
     public function testCategoryKeysMustMatchNames(): void
     {
         $this->expectException(PDOException::class);
-        $this->pdo->exec("INSERT INTO category (owner, name_ru, name_ru_key, created_at) VALUES ('dimi', 'Оружие', NULL, 1000)");
+        $this->pdo->exec("INSERT INTO category (created_by, name_ru, name_ru_key, created_at) VALUES ('dimi', 'Оружие', NULL, 1000)");
     }
 
-    public function testCategoryNamesAreUniquePerOwner(): void
+    public function testRussianCategoryNameIsUniqueAcrossAuthors(): void
     {
-        $this->insertCategory('Оружие', null);
-        $this->insertCategory('оружие', null, 'other');
+        $this->insertCategory('Оружие', null, 'dimi');
 
         $this->expectException(PDOException::class);
-        $this->insertCategory('ОРУЖИЕ', null);
+        $this->insertCategory('оружие', null, 'douna');
+    }
+
+    public function testArabicCategoryNameIsUniqueAcrossAuthors(): void
+    {
+        $this->insertCategory(null, 'سِلَاح', 'dimi');
+
+        $this->expectException(PDOException::class);
+        $this->insertCategory(null, 'سلاح', 'douna');
     }
 
     public function testArabicCategoryNameIsUniqueWithoutHarakat(): void
@@ -205,7 +212,7 @@ final class SchemaTest extends TestCase
     private function insertEntry(array $override = []): int
     {
         $row = $override + [
-            'owner' => 'dimi',
+            'created_by' => 'dimi',
             'kind' => 'word',
             'arabic' => 'كِتَاب',
             'arabic_plain' => 'كتاب',
@@ -221,12 +228,12 @@ final class SchemaTest extends TestCase
         return (int) $this->pdo->lastInsertId();
     }
 
-    private function insertCategory(?string $ru, ?string $ar, string $owner = 'dimi', ?string $ruKey = null): int
+    private function insertCategory(?string $ru, ?string $ar, string $author = 'dimi', ?string $ruKey = null): int
     {
         $this->pdo->prepare(
-            'INSERT INTO category (owner, name_ru, name_ru_key, name_ar, name_ar_plain, created_at) VALUES (?, ?, ?, ?, ?, 1000)'
+            'INSERT INTO category (created_by, name_ru, name_ru_key, name_ar, name_ar_plain, created_at) VALUES (?, ?, ?, ?, ?, 1000)'
         )->execute([
-            $owner,
+            $author,
             $ru,
             $ru === null ? null : ($ruKey ?? mb_strtolower($ru)),
             $ar,

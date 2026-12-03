@@ -11,7 +11,8 @@ use DomainException;
 use PDO;
 
 /**
- * Категории владельца. Плоский список; имя по-русски и/или по-арабски.
+ * Категории общего словаря. Плоский список; имя по-русски и/или по-арабски,
+ * каждое уникально во всём словаре. created_by — кто завёл, для справки.
  */
 final class Categories
 {
@@ -20,47 +21,43 @@ final class Categories
     }
 
     /** @return list<array<string, mixed>> с полем entry_count */
-    public function all(string $owner): array
+    public function all(): array
     {
-        $st = $this->pdo->prepare(
+        return $this->pdo->query(
             'SELECT c.id, c.name_ru, c.name_ar, COUNT(ec.entry_id) AS entry_count
                FROM category c
                LEFT JOIN entry_category ec ON ec.category_id = c.id
-              WHERE c.owner = ?
               GROUP BY c.id
               ORDER BY COALESCE(c.name_ru_key, c.name_ar_plain)'
-        );
-        $st->execute([$owner]);
-
-        return $st->fetchAll();
+        )->fetchAll();
     }
 
     /** @return array<string, mixed>|null */
-    public function find(string $owner, int $id): ?array
+    public function find(int $id): ?array
     {
-        $st = $this->pdo->prepare('SELECT id, name_ru, name_ar FROM category WHERE owner = ? AND id = ?');
-        $st->execute([$owner, $id]);
+        $st = $this->pdo->prepare('SELECT id, name_ru, name_ar FROM category WHERE id = ?');
+        $st->execute([$id]);
         $row = $st->fetch();
 
         return $row === false ? null : $row;
     }
 
     /**
-     * Только те id, что принадлежат владельцу. Чужой id из подделанной формы
-     * молча отбрасывается.
+     * Только существующие id. Несуществующий id из подделанной или устаревшей
+     * формы молча отбрасывается.
      *
      * @param list<int> $ids
      * @return list<int>
      */
-    public function ownedIds(string $owner, array $ids): array
+    public function existingIds(array $ids): array
     {
         if ($ids === []) {
             return [];
         }
 
         $marks = implode(',', array_fill(0, count($ids), '?'));
-        $st = $this->pdo->prepare("SELECT id FROM category WHERE owner = ? AND id IN ({$marks})");
-        $st->execute([$owner, ...$ids]);
+        $st = $this->pdo->prepare("SELECT id FROM category WHERE id IN ({$marks})");
+        $st->execute($ids);
 
         return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
     }
@@ -74,21 +71,21 @@ final class Categories
      * @param list<string> $names
      * @return list<int>
      */
-    public function resolve(string $owner, array $names, int $now): array
+    public function resolve(string $author, array $names, int $now): array
     {
         $ids = [];
 
         foreach ($names as $name) {
             [$nameRu, $nameAr] = self::parseName($name);
 
-            $byRu = $nameRu === null ? null : $this->idBy($owner, 'name_ru_key', Text::key($nameRu));
-            $byAr = $nameAr === null ? null : $this->idBy($owner, 'name_ar_plain', ArabicText::plain($nameAr));
+            $byRu = $nameRu === null ? null : $this->idBy('name_ru_key', Text::key($nameRu));
+            $byAr = $nameAr === null ? null : $this->idBy('name_ar_plain', ArabicText::plain($nameAr));
             $id = $byRu ?? $byAr;
 
             if ($id === null) {
-                $id = $this->create($owner, $nameRu, $nameAr, $now);
+                $id = $this->create($author, $nameRu, $nameAr, $now);
             } elseif ($byRu === null || $byAr === null) {
-                $this->fillMissingName($owner, $id, $nameRu, $nameAr);
+                $this->fillMissingName($id, $nameRu, $nameAr);
             }
 
             $ids[] = $id;
@@ -124,14 +121,14 @@ final class Categories
      * @param list<int>|null $ids только эти; null — все
      * @return list<array{id: int, name_ru: string}>
      */
-    public function missingArabic(string $owner, ?array $ids = null): array
+    public function missingArabic(?array $ids = null): array
     {
         if ($ids === []) {
             return [];
         }
 
-        $sql = 'SELECT id, name_ru FROM category WHERE owner = ? AND name_ar IS NULL AND name_ru IS NOT NULL';
-        $params = [$owner];
+        $sql = 'SELECT id, name_ru FROM category WHERE name_ar IS NULL AND name_ru IS NOT NULL';
+        $params = [];
         if ($ids !== null) {
             $sql .= ' AND id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')';
             array_push($params, ...$ids);
@@ -142,33 +139,33 @@ final class Categories
         return $st->fetchAll();
     }
 
-    public function create(string $owner, ?string $nameRu, ?string $nameAr, int $now): int
+    public function create(string $author, ?string $nameRu, ?string $nameAr, int $now): int
     {
-        [$nameRu, $nameAr] = $this->checked($owner, $nameRu, $nameAr, null);
+        [$nameRu, $nameAr] = $this->checked($nameRu, $nameAr, null);
 
         $st = $this->pdo->prepare(
-            'INSERT INTO category (owner, name_ru, name_ru_key, name_ar, name_ar_plain, created_at)
+            'INSERT INTO category (created_by, name_ru, name_ru_key, name_ar, name_ar_plain, created_at)
              VALUES (?, ?, ?, ?, ?, ?)'
         );
-        $st->execute([$owner, $nameRu, self::ruKey($nameRu), $nameAr, self::arKey($nameAr), $now]);
+        $st->execute([$author, $nameRu, self::ruKey($nameRu), $nameAr, self::arKey($nameAr), $now]);
 
         return (int) $this->pdo->lastInsertId();
     }
 
-    public function update(string $owner, int $id, ?string $nameRu, ?string $nameAr): void
+    public function update(int $id, ?string $nameRu, ?string $nameAr): void
     {
-        [$nameRu, $nameAr] = $this->checked($owner, $nameRu, $nameAr, $id);
+        [$nameRu, $nameAr] = $this->checked($nameRu, $nameAr, $id);
 
         $st = $this->pdo->prepare(
             'UPDATE category SET name_ru = ?, name_ru_key = ?, name_ar = ?, name_ar_plain = ?
-              WHERE owner = ? AND id = ?'
+              WHERE id = ?'
         );
-        $st->execute([$nameRu, self::ruKey($nameRu), $nameAr, self::arKey($nameAr), $owner, $id]);
+        $st->execute([$nameRu, self::ruKey($nameRu), $nameAr, self::arKey($nameAr), $id]);
     }
 
-    private function fillMissingName(string $owner, int $id, ?string $nameRu, ?string $nameAr): void
+    private function fillMissingName(int $id, ?string $nameRu, ?string $nameAr): void
     {
-        $current = $this->find($owner, $id);
+        $current = $this->find($id);
 
         if ($current === null) {
             return;
@@ -182,17 +179,17 @@ final class Categories
         }
 
         try {
-            $this->update($owner, $id, $ru, $ar);
+            $this->update($id, $ru, $ar);
         } catch (DomainException) {
             // Второе имя уже занято другой категорией — оставляем как было.
         }
     }
 
     /** Слова остаются, пропадает только их связь с категорией. */
-    public function delete(string $owner, int $id): bool
+    public function delete(int $id): bool
     {
-        $st = $this->pdo->prepare('DELETE FROM category WHERE owner = ? AND id = ?');
-        $st->execute([$owner, $id]);
+        $st = $this->pdo->prepare('DELETE FROM category WHERE id = ?');
+        $st->execute([$id]);
 
         return $st->rowCount() > 0;
     }
@@ -209,7 +206,7 @@ final class Categories
      * @return array{?string, ?string}
      * @throws DomainException с текстом для пользователя
      */
-    private function checked(string $owner, ?string $nameRu, ?string $nameAr, ?int $selfId): array
+    private function checked(?string $nameRu, ?string $nameAr, ?int $selfId): array
     {
         $nameRu = Text::nullable($nameRu);
         $nameAr = Text::nullable($nameAr);
@@ -232,8 +229,8 @@ final class Categories
             throw new DomainException('Арабские буквы — в поле арабского имени.');
         }
 
-        $clashRu = $nameRu === null ? null : $this->idBy($owner, 'name_ru_key', (string) self::ruKey($nameRu));
-        $clashAr = $nameAr === null ? null : $this->idBy($owner, 'name_ar_plain', (string) self::arKey($nameAr));
+        $clashRu = $nameRu === null ? null : $this->idBy('name_ru_key', (string) self::ruKey($nameRu));
+        $clashAr = $nameAr === null ? null : $this->idBy('name_ar_plain', (string) self::arKey($nameAr));
 
         foreach ([$clashRu, $clashAr] as $clash) {
             if ($clash !== null && $clash !== $selfId) {
@@ -244,10 +241,10 @@ final class Categories
         return [$nameRu, $nameAr];
     }
 
-    private function idBy(string $owner, string $column, string $key): ?int
+    private function idBy(string $column, string $key): ?int
     {
-        $st = $this->pdo->prepare("SELECT id FROM category WHERE owner = ? AND {$column} = ?");
-        $st->execute([$owner, $key]);
+        $st = $this->pdo->prepare("SELECT id FROM category WHERE {$column} = ?");
+        $st->execute([$key]);
         $id = $st->fetchColumn();
 
         return $id === false ? null : (int) $id;

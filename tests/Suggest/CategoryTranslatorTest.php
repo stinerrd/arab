@@ -70,24 +70,23 @@ final class CategoryTranslatorTest extends TestCase
             ['ru' => 'пища', 'ar' => 'الطعام'],   // то же без огласовок — занято «едой»
         ]]));
 
-        self::assertSame(1, $translator->fill($categories, 'dimi'));
-        self::assertSame('الطَّعَام', $categories->find('dimi', $food)['name_ar']);
-        self::assertNull($categories->find('dimi', $meal)['name_ar']);
-        self::assertNull($categories->find('dimi', $weather)['name_ar']);
+        self::assertSame(1, $translator->fill($categories));
+        self::assertSame('الطَّعَام', $categories->find($food)['name_ar']);
+        self::assertNull($categories->find($meal)['name_ar']);
+        self::assertNull($categories->find($weather)['name_ar']);
     }
 
-    public function testMissingArabicOnlyOwnersRussianOnly(): void
+    public function testMissingArabicOnlyRussianOnlyOfAnyAuthor(): void
     {
         $pdo = Database::migrated();
         $categories = new Categories($pdo);
         $food = $categories->create('dimi', 'еда', null, 1);
         $categories->create('dimi', 'погода', 'الطَّقْس', 1);
         $categories->create('dimi', null, 'الأُسْرَة', 1);
-        $categories->create('other', 'еда', null, 1);
-        $fruit = $categories->create('dimi', 'фрукты', null, 1);
+        $fruit = $categories->create('douna', 'фрукты', null, 1);
 
-        self::assertSame([$food, $fruit], array_column($categories->missingArabic('dimi'), 'id'));
-        self::assertSame([$fruit], array_column($categories->missingArabic('dimi', [$fruit]), 'id'));
-        self::assertSame([], $categories->missingArabic('dimi', []));
+        self::assertSame([$food, $fruit], array_column($categories->missingArabic(), 'id'));
+        self::assertSame([$fruit], array_column($categories->missingArabic([$fruit]), 'id'));
+        self::assertSame([], $categories->missingArabic([]));
     }
 }

@@ -63,6 +63,7 @@ final class Router
             ['POST', '#^/api/suggest$#', SuggestController::class, 'suggest'],
 
             ['POST', '#^/settings/language$#', SettingsController::class, 'language'],
+            ['POST', '#^/settings/study-language$#', SettingsController::class, 'studyLanguage'],
         ];
     }
 
@@ -114,6 +115,7 @@ final class Router
         }
 
         I18n::load(Db::pdo(), $account['id']);
+        StudyLanguage::load(Db::pdo(), $account['id']);
 
         if ($method === 'POST' && !Auth::checkCsrf((string) ($_POST['_csrf'] ?? ''))) {
             if (str_starts_with($path, '/api/')) {

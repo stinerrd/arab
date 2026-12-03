@@ -10,7 +10,7 @@ use Arab\Text;
 
 /**
  * Разбор и проверка формы слова. Без базы: только то, что можно проверить по
- * самим данным. Принадлежность категорий владельцу проверяет репозиторий.
+ * самим данным. Существование категорий проверяет репозиторий.
  */
 final class EntryForm
 {
@@ -159,7 +159,7 @@ final class EntryForm
         return $this->errors === [];
     }
 
-    /** Ошибку, найденную репозиторием (чужая категория, конфликт имён), — в форму. */
+    /** Ошибку, найденную репозиторием (конфликт имён категорий), — в форму. */
     public function withError(string $field, string $message): self
     {
         return new self($this->values, $this->categoryIds, $this->newCategories, $this->confirmDuplicate, $this->errors + [$field => $message]);

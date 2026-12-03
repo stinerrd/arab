@@ -19,7 +19,7 @@ final class HomeController extends Controller
         }
 
         View::page('home', 'Обзор', [
-            'stats' => (new Stats($this->pdo, Config::ttsModel()))->summary($this->owner, time()),
+            'stats' => (new Stats($this->pdo, Config::ttsModel()))->summary(time()),
         ]);
     }
 }

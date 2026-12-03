@@ -6,6 +6,7 @@
  * @var list<array{type: string, message: string}> $flash
  */
 use Arab\I18n;
+use Arab\StudyLanguage;
 use Arab\View;
 
 $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
@@ -26,6 +27,7 @@ $section = match (true) {
 };
 $current = $menu[$section] ?? $menu['/entries'][2][$section];
 $otherLang = I18n::lang() === 'ar' ? 'ru' : 'ar';
+$otherStudy = StudyLanguage::other(StudyLanguage::current());
 ?>
 <!doctype html>
 <html lang="<?= I18n::lang() ?>" dir="<?= I18n::isRtl() ? 'rtl' : 'ltr' ?>">
@@ -59,6 +61,12 @@ $otherLang = I18n::lang() === 'ar' ? 'ru' : 'ar';
                     <input type="hidden" name="lang" value="<?= $otherLang ?>">
                     <input type="hidden" name="back" value="<?= View::e((string) ($_SERVER['REQUEST_URI'] ?? '/')) ?>">
                     <button type="submit" lang="<?= $otherLang ?>"><span class="menu-item-icon" aria-hidden="true">🌐</span><?= View::e(I18n::name($otherLang)) ?></button>
+                </form>
+                <form class="menu-lang" method="post" action="/settings/study-language">
+                    <?= View::csrf() ?>
+                    <input type="hidden" name="lang" value="<?= $otherStudy ?>">
+                    <input type="hidden" name="back" value="<?= View::e((string) ($_SERVER['REQUEST_URI'] ?? '/')) ?>">
+                    <button type="submit"><span class="menu-item-icon" aria-hidden="true">📚</span><?= $otherStudy === 'ru' ? View::t('Учить русский') : View::t('Учить арабский') ?></button>
                 </form>
                 <a class="menu-user" href="/logout"><span class="menu-item-icon" aria-hidden="true">👤</span><span dir="auto"><?= View::e($user) ?></span> — <?= View::t('Выйти') ?></a>
             </nav>

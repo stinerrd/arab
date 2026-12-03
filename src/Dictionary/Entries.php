@@ -7,8 +7,9 @@ namespace Arab\Dictionary;
 use PDO;
 
 /**
- * Записи словаря владельца: список с фильтрами, карточка слова, сохранение
- * вместе с категориями.
+ * Записи общего словаря: список с фильтрами, карточка слова, сохранение
+ * вместе с категориями. Видят и правят все пользователи; created_by — кто
+ * добавил, для справки.
  */
 final class Entries
 {
@@ -46,9 +47,9 @@ final class Entries
     /**
      * @return array{items: list<array<string, mixed>>, total: int}
      */
-    public function search(string $owner, EntryFilter $filter): array
+    public function search(EntryFilter $filter): array
     {
-        [$where, $params] = $this->where($owner, $filter);
+        [$where, $params] = $this->where($filter);
 
         $count = $this->pdo->prepare("SELECT COUNT(*) FROM entry e WHERE {$where}");
         $count->execute($params);
@@ -69,29 +70,26 @@ final class Entries
      *
      * @return list<array{id: int, kind: string, arabic_plain: string, translation_ru: string, part_of_speech: ?string}>
      */
-    public function practicePool(string $owner): array
+    public function practicePool(): array
     {
-        $st = $this->pdo->prepare('SELECT id, kind, arabic_plain, translation_ru, part_of_speech FROM entry WHERE owner = ? ORDER BY id');
-        $st->execute([$owner]);
-
-        return $st->fetchAll();
+        return $this->pdo->query('SELECT id, kind, arabic_plain, translation_ru, part_of_speech FROM entry ORDER BY id')->fetchAll();
     }
 
     /**
-     * Записи по id, в порядке $ids; чужие и несуществующие пропускаются.
+     * Записи по id, в порядке $ids; несуществующие пропускаются.
      *
      * @param list<int> $ids
      * @return list<array<string, mixed>>
      */
-    public function findMany(string $owner, array $ids): array
+    public function findMany(array $ids): array
     {
         if ($ids === []) {
             return [];
         }
 
         $marks = implode(',', array_fill(0, count($ids), '?'));
-        $st = $this->pdo->prepare("SELECT * FROM entry WHERE owner = ? AND id IN ({$marks})");
-        $st->execute([$owner, ...$ids]);
+        $st = $this->pdo->prepare("SELECT * FROM entry WHERE id IN ({$marks})");
+        $st->execute($ids);
 
         $byId = [];
         foreach ($st->fetchAll() as $row) {
@@ -102,10 +100,10 @@ final class Entries
     }
 
     /** @return array<string, mixed>|null с полями categories и variants */
-    public function find(string $owner, int $id): ?array
+    public function find(int $id): ?array
     {
-        $st = $this->pdo->prepare('SELECT * FROM entry WHERE owner = ? AND id = ?');
-        $st->execute([$owner, $id]);
+        $st = $this->pdo->prepare('SELECT * FROM entry WHERE id = ?');
+        $st->execute([$id]);
         $entry = $st->fetch();
 
         if ($entry === false) {
@@ -124,53 +122,54 @@ final class Entries
      *
      * @return list<array<string, mixed>>
      */
-    public function duplicates(string $owner, string $arabicPlain, string $kind, ?int $exceptId): array
+    public function duplicates(string $arabicPlain, string $kind, ?int $exceptId): array
     {
         $st = $this->pdo->prepare(
             'SELECT id, arabic, translation_ru FROM entry
-              WHERE owner = ? AND arabic_plain = ? AND kind = ? AND NOT (id <=> ?)
+              WHERE arabic_plain = ? AND kind = ? AND NOT (id <=> ?)
               ORDER BY id LIMIT 10'
         );
-        $st->execute([$owner, $arabicPlain, $kind, $exceptId]);
+        $st->execute([$arabicPlain, $kind, $exceptId]);
 
         return $st->fetchAll();
     }
 
-    public function create(string $owner, EntryForm $form, int $now): int
+    public function create(string $author, EntryForm $form, int $now): int
     {
-        return $this->transaction(function () use ($owner, $form, $now): int {
+        return $this->transaction(function () use ($author, $form, $now): int {
             $values = $this->values($form);
             $columns = implode(', ', array_keys($values));
             $marks = implode(', ', array_fill(0, count($values), '?'));
 
             $st = $this->pdo->prepare(
-                "INSERT INTO entry (owner, {$columns}, search_text, created_at, updated_at)
+                "INSERT INTO entry (created_by, {$columns}, search_text, created_at, updated_at)
                  VALUES (?, {$marks}, '', ?, ?)"
             );
-            $st->execute([$owner, ...array_values($values), $now, $now]);
+            $st->execute([$author, ...array_values($values), $now, $now]);
             $id = (int) $this->pdo->lastInsertId();
 
-            $this->replaceCategories($owner, $id, $form, $now);
+            $this->replaceCategories($author, $id, $form, $now);
             $this->refreshSearch($id);
 
             return $id;
         });
     }
 
-    public function update(string $owner, int $id, EntryForm $form, int $now): bool
+    /** $author — кто правит: он станет автором новых категорий из формы. */
+    public function update(string $author, int $id, EntryForm $form, int $now): bool
     {
-        return $this->transaction(function () use ($owner, $id, $form, $now): bool {
+        return $this->transaction(function () use ($author, $id, $form, $now): bool {
             $values = $this->values($form);
             $assignments = implode(', ', array_map(static fn(string $c): string => "{$c} = ?", array_keys($values)));
 
-            $st = $this->pdo->prepare("UPDATE entry SET {$assignments}, updated_at = ? WHERE owner = ? AND id = ?");
-            $st->execute([...array_values($values), $now, $owner, $id]);
+            $st = $this->pdo->prepare("UPDATE entry SET {$assignments}, updated_at = ? WHERE id = ?");
+            $st->execute([...array_values($values), $now, $id]);
 
             if ($st->rowCount() === 0) {
                 return false;
             }
 
-            $this->replaceCategories($owner, $id, $form, $now);
+            $this->replaceCategories($author, $id, $form, $now);
             $this->refreshSearch($id);
 
             return true;
@@ -178,10 +177,10 @@ final class Entries
     }
 
     /** Карточки, история, варианты и связи с категориями уходят каскадом. */
-    public function delete(string $owner, int $id): bool
+    public function delete(int $id): bool
     {
-        $st = $this->pdo->prepare('DELETE FROM entry WHERE owner = ? AND id = ?');
-        $st->execute([$owner, $id]);
+        $st = $this->pdo->prepare('DELETE FROM entry WHERE id = ?');
+        $st->execute([$id]);
 
         return $st->rowCount() > 0;
     }
@@ -202,10 +201,10 @@ final class Entries
     }
 
     /** @return array{string, list<mixed>} */
-    private function where(string $owner, EntryFilter $filter): array
+    private function where(EntryFilter $filter): array
     {
-        $where = ['e.owner = ?'];
-        $params = [$owner];
+        $where = [];
+        $params = [];
 
         if ($filter->query !== '') {
             $where[] = "e.search_text LIKE ? ESCAPE '\\'";
@@ -240,7 +239,7 @@ final class Entries
             array_push($params, ...$sqlParams);
         }
 
-        return [implode(' AND ', $where), $params];
+        return [$where === [] ? 'TRUE' : implode(' AND ', $where), $params];
     }
 
     /**
@@ -289,11 +288,11 @@ final class Entries
         return $st->fetchAll();
     }
 
-    private function replaceCategories(string $owner, int $entryId, EntryForm $form, int $now): void
+    private function replaceCategories(string $author, int $entryId, EntryForm $form, int $now): void
     {
         $ids = array_values(array_unique([
-            ...$this->categories->ownedIds($owner, $form->categoryIds),
-            ...$this->categories->resolve($owner, $form->newCategories, $now),
+            ...$this->categories->existingIds($form->categoryIds),
+            ...$this->categories->resolve($author, $form->newCategories, $now),
         ]));
 
         $this->pdo->prepare('DELETE FROM entry_category WHERE entry_id = ?')->execute([$entryId]);

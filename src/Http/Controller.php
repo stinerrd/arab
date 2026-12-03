@@ -10,6 +10,7 @@ use Arab\Audio\Recordings;
 use Arab\Audio\TtsCache;
 use Arab\Config;
 use Arab\Dictionary\Categories;
+use Arab\StudyLanguage;
 use Arab\Dictionary\Entries;
 use Arab\Dictionary\Variants;
 use Arab\Suggest\CategoryTranslator;
@@ -27,14 +28,21 @@ abstract class Controller
     private ?TtsCache $tts = null;
 
     /**
-     * $owner — имя (Remote-User), им помечены записи словаря; $userId —
+     * $userName — имя (Remote-User), пишется в created_by новых записей и
+     * категорий; словарь общий, по нему ничего не фильтруется. $userId —
      * user.id того же пользователя, по нему настройки.
      */
     public function __construct(
-        protected readonly string $owner,
+        protected readonly string $userName,
         protected readonly PDO $pdo,
         protected readonly int $userId,
     ) {
+    }
+
+    /** Какой язык учит вошедший: ar — ответы арабские, ru — русские (StudyLanguage). */
+    protected function studyLang(): string
+    {
+        return StudyLanguage::current();
     }
 
     protected function categories(): Categories
@@ -82,10 +90,9 @@ abstract class Controller
             return;
         }
 
-        $owner = $this->owner;
         $tts = $this->tts();
 
-        register_shutdown_function(static function () use ($tts, $owner, $entryId): void {
+        register_shutdown_function(static function () use ($tts, $entryId): void {
             if (session_status() === PHP_SESSION_ACTIVE) {
                 session_write_close();
             }
@@ -97,7 +104,7 @@ abstract class Controller
             set_time_limit(600);
 
             try {
-                foreach ($tts->textsForEntry($owner, $entryId) as [$text, $style]) {
+                foreach ($tts->textsForEntry($entryId) as [$text, $style]) {
                     $tts->ensure($text, $style, time());
                 }
             } catch (\Throwable $e) {
@@ -135,14 +142,14 @@ abstract class Controller
     protected function translateCategories(?array $ids = null): int
     {
         $key = Config::geminiApiKey();
-        $missing = $this->categories()->missingArabic($this->owner, $ids);
+        $missing = $this->categories()->missingArabic($ids);
 
         if ($key === null || $missing === [] || !(new Quota($this->pdo))->take($this->userId, Config::suggestDailyLimit(), date('Y-m-d'))) {
             return 0;
         }
 
         try {
-            return (new CategoryTranslator(new Gemini($key, Config::geminiModels())))->fill($this->categories(), $this->owner, $ids);
+            return (new CategoryTranslator(new Gemini($key, Config::geminiModels())))->fill($this->categories(), $ids);
         } catch (SuggestException $e) {
             error_log('arab: перевод категорий: ' . $e->getMessage());
 
@@ -153,7 +160,7 @@ abstract class Controller
     /** То же, но после ответа браузеру: сохранение слова не ждёт модель. */
     protected function translateCategoriesAfterResponse(): void
     {
-        if (Config::geminiApiKey() === null || $this->categories()->missingArabic($this->owner) === []) {
+        if (Config::geminiApiKey() === null || $this->categories()->missingArabic() === []) {
             return;
         }
 

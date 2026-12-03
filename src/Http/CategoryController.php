@@ -16,17 +16,17 @@ final class CategoryController extends Controller
     public function index(): void
     {
         View::page('categories/index', 'Категории', [
-            'categories' => $this->categories()->all($this->owner),
-            'missingArabic' => Config::geminiApiKey() === null ? 0 : count($this->categories()->missingArabic($this->owner)),
+            'categories' => $this->categories()->all(),
+            'missingArabic' => Config::geminiApiKey() === null ? 0 : count($this->categories()->missingArabic()),
         ]);
     }
 
     public function create(): void
     {
         try {
-            $id = $this->categories()->create($this->owner, $this->postString('name_ru'), $this->postString('name_ar'), time());
+            $id = $this->categories()->create($this->userName, $this->postString('name_ru'), $this->postString('name_ar'), time());
             $translated = $this->translateCategories([$id]) > 0;
-            $category = $this->categories()->find($this->owner, $id);
+            $category = $this->categories()->find($id);
             $name = ['name' => Categories::label($category)];
             Session::flash($translated ? I18n::t('Категория добавлена: {name}. Арабское имя — от модели, можно поправить.', $name) : I18n::t('Категория добавлена: {name}.', $name));
         } catch (DomainException $e) {
@@ -38,10 +38,10 @@ final class CategoryController extends Controller
 
     public function update(int $id): void
     {
-        $this->categories()->find($this->owner, $id) ?? View::error(404, 'Такой категории нет.');
+        $this->categories()->find($id) ?? View::error(404, 'Такой категории нет.');
 
         try {
-            $this->categories()->update($this->owner, $id, $this->postString('name_ru'), $this->postString('name_ar'));
+            $this->categories()->update($id, $this->postString('name_ru'), $this->postString('name_ar'));
             Session::flash('Категория сохранена.');
         } catch (DomainException $e) {
             Session::flash($e->getMessage(), 'error');
@@ -53,7 +53,7 @@ final class CategoryController extends Controller
     /** Перевести на арабский все категории, у которых есть только русское имя. */
     public function translate(): void
     {
-        $missing = count($this->categories()->missingArabic($this->owner));
+        $missing = count($this->categories()->missingArabic());
         $done = $this->translateCategories();
 
         Session::flash(
@@ -72,8 +72,8 @@ final class CategoryController extends Controller
 
     public function delete(int $id): void
     {
-        $category = $this->categories()->find($this->owner, $id) ?? View::error(404, 'Такой категории нет.');
-        $this->categories()->delete($this->owner, $id);
+        $category = $this->categories()->find($id) ?? View::error(404, 'Такой категории нет.');
+        $this->categories()->delete($id);
 
         Session::flash(I18n::t('Категория удалена: {name}. Слова остались.', ['name' => Categories::label($category)]));
         View::redirect('/entries/categories');

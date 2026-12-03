@@ -10,8 +10,8 @@ use DomainException;
 use PDO;
 
 /**
- * Варианты слова в диалектах. Владелец — через запись, своей колонки owner
- * у варианта нет.
+ * Варианты слова в диалектах. Словарь общий: вариант видят и правят все,
+ * автора у варианта нет.
  */
 final class Variants
 {
@@ -28,16 +28,16 @@ final class Variants
     }
 
     /** @return array<string, mixed>|null с полем dialect_name */
-    public function find(string $owner, int $id): ?array
+    public function find(int $id): ?array
     {
         $st = $this->pdo->prepare(
             'SELECT v.*, d.name_ru AS dialect_name, e.arabic AS entry_arabic
                FROM entry_variant v
                JOIN entry e ON e.id = v.entry_id
                JOIN dialect d ON d.id = v.dialect_id
-              WHERE e.owner = ? AND v.id = ?'
+              WHERE v.id = ?'
         );
-        $st->execute([$owner, $id]);
+        $st->execute([$id]);
         $row = $st->fetch();
 
         return $row === false ? null : $row;
@@ -47,9 +47,9 @@ final class Variants
      * @param array<string, mixed> $post
      * @throws DomainException с текстом для пользователя
      */
-    public function add(string $owner, int $entryId, array $post, int $now): void
+    public function add(int $entryId, array $post, int $now): void
     {
-        $this->assertEntry($owner, $entryId);
+        $this->assertEntry($entryId);
         $v = $this->checked($post);
 
         $this->pdo->prepare(
@@ -65,9 +65,9 @@ final class Variants
      * @return int id записи
      * @throws DomainException
      */
-    public function update(string $owner, int $id, array $post, int $now): int
+    public function update(int $id, array $post, int $now): int
     {
-        $variant = $this->find($owner, $id) ?? throw new DomainException('Такого варианта нет.');
+        $variant = $this->find($id) ?? throw new DomainException('Такого варианта нет.');
         $v = $this->checked($post);
 
         $this->pdo->prepare(
@@ -81,9 +81,9 @@ final class Variants
     }
 
     /** @return int|null id записи или null, если варианта нет */
-    public function delete(string $owner, int $id): ?int
+    public function delete(int $id): ?int
     {
-        $variant = $this->find($owner, $id);
+        $variant = $this->find($id);
 
         if ($variant === null) {
             return null;
@@ -130,10 +130,10 @@ final class Variants
         ];
     }
 
-    private function assertEntry(string $owner, int $entryId): void
+    private function assertEntry(int $entryId): void
     {
-        $st = $this->pdo->prepare('SELECT 1 FROM entry WHERE owner = ? AND id = ?');
-        $st->execute([$owner, $entryId]);
+        $st = $this->pdo->prepare('SELECT 1 FROM entry WHERE id = ?');
+        $st->execute([$entryId]);
 
         if ($st->fetchColumn() === false) {
             throw new DomainException('Такого слова нет.');

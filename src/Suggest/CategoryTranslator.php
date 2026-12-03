@@ -48,9 +48,9 @@ final class CategoryTranslator
      * @return int сколько категорий получили арабское имя
      * @throws SuggestException
      */
-    public function fill(Categories $categories, string $owner, ?array $ids = null): int
+    public function fill(Categories $categories, ?array $ids = null): int
     {
-        $missing = $categories->missingArabic($owner, $ids);
+        $missing = $categories->missingArabic($ids);
         $names = $this->translate(array_column($missing, 'name_ru'));
         $done = 0;
 
@@ -60,7 +60,7 @@ final class CategoryTranslator
                 continue;
             }
             try {
-                $categories->update($owner, (int) $category['id'], $category['name_ru'], $arabic);
+                $categories->update((int) $category['id'], $category['name_ru'], $arabic);
                 $done++;
             } catch (DomainException) {
             }

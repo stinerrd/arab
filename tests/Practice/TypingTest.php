@@ -90,4 +90,46 @@ final class TypingTest extends TestCase
         }
         self::assertNull(Typing::pick([$pool[3]], [], new Randomizer(new Mt19937(1))));
     }
+
+    public function testRussianFormIgnoresCaseYoPunctuationAndSpaces(): void
+    {
+        self::assertSame('теплый', Typing::formRu('Тёплый'));
+        self::assertSame('все в порядке', Typing::formRu('  Всё в   порядке? '));
+        self::assertSame('кто то', Typing::formRu('кто-то'));
+        self::assertSame('', Typing::formRu('kitab 123 كتاب'));
+    }
+
+    public function testRussianAnswerIsCheckedAgainstTranslation(): void
+    {
+        $accepted = Typing::accepted([], self::entry(1, 'دَافِئ', 'тёплый'), 'ru');
+
+        self::assertSame(['теплый'], $accepted);
+        self::assertTrue(Typing::check('Теплый', $accepted, 'ru')['correct']);
+        self::assertTrue(Typing::check('тёплый!', $accepted, 'ru')['correct']);
+        self::assertFalse(Typing::check('тёплая', $accepted, 'ru')['correct']);
+    }
+
+    public function testRussianAcceptsTranslationsOfAllHomographs(): void
+    {
+        $pool = [self::entry(1, 'كَتَبَ', 'писал'), self::entry(2, 'كُتُب', 'книги'), self::entry(3, 'كِتَاب', 'книга')];
+
+        $accepted = Typing::accepted($pool, $pool[0], 'ru');
+
+        self::assertSame(['писал', 'книги'], $accepted);
+    }
+
+    public function testRussianDiffIsByLetters(): void
+    {
+        $result = Typing::check('кнега', ['книга'], 'ru');
+
+        self::assertFalse($result['correct']);
+        self::assertSame('ok:к ok:н wrong:е ok:г ok:а', self::states($result['letters']));
+    }
+
+    public function testRussianPickNeedsCyrillicTranslation(): void
+    {
+        $pool = [self::entry(1, 'كِتَاب', '123'), self::entry(2, 'قَلَم', 'ручка')];
+
+        self::assertSame(2, Typing::pick($pool, [], new Randomizer(new Mt19937(1)), 'ru'));
+    }
 }
