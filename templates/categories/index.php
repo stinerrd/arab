@@ -28,7 +28,7 @@ use Arab\View;
                     <button type="submit" class="button-secondary">Сохранить</button>
                 </form>
                 <span class="row-actions">
-                    <a href="<?= View::e(View::url('/', ['category' => (int) $category['id']])) ?>"><?= $count ?> <?= View::e(View::plural($count, 'слово', 'слова', 'слов')) ?></a>
+                    <a href="<?= View::e(View::url('/entries', ['category' => (int) $category['id']])) ?>"><?= $count ?> <?= View::e(View::plural($count, 'слово', 'слова', 'слов')) ?></a>
                     <form method="post" action="/categories/<?= (int) $category['id'] ?>/delete"
                           data-confirm="Удалить категорию «<?= View::e(Categories::label($category)) ?>»?<?= $count > 0 ? ' Слова (' . $count . ') останутся, пропадёт только привязка.' : '' ?>">
                         <?= View::csrf() ?>

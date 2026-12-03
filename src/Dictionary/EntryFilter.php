@@ -8,11 +8,16 @@ use Arab\ArabicText;
 use Arab\Text;
 
 /**
- * Фильтр списка из адресной строки: ?q=…&category=…&root=…&kind=…&page=…
+ * Фильтр списка из адресной строки: ?q=…&category=…&root=…&kind=…&pos=…&audio=…&page=…
+ *
+ * pos — часть речи или POS_NONE (не указана); audio=AUDIO_NONE — слова без
+ * звукового файла (ни записи носителя, ни синтеза): у них 🔊 — голос браузера.
  */
 final class EntryFilter
 {
     public const PAGE_SIZE = 50;
+    public const POS_NONE = 'none';
+    public const AUDIO_NONE = 'none';
 
     public function __construct(
         public readonly string $query = '',
@@ -20,6 +25,8 @@ final class EntryFilter
         public readonly ?string $root = null,
         public readonly ?string $kind = null,
         public readonly int $page = 1,
+        public readonly ?string $partOfSpeech = null,
+        public readonly bool $withoutAudio = false,
     ) {
     }
 
@@ -31,13 +38,16 @@ final class EntryFilter
         $root = is_string($get['root'] ?? null) ? ArabicText::root($get['root']) : null;
         $kind = is_string($get['kind'] ?? null) && isset(Grammar::KINDS[$get['kind']]) ? $get['kind'] : null;
         $page = is_string($get['page'] ?? null) && ctype_digit($get['page']) ? max(1, (int) $get['page']) : 1;
+        $pos = $get['pos'] ?? null;
+        $pos = is_string($pos) && ($pos === self::POS_NONE || isset(Grammar::PARTS_OF_SPEECH[$pos])) ? $pos : null;
 
-        return new self(mb_substr($query, 0, 200), $category ?: null, $root, $kind, $page);
+        return new self(mb_substr($query, 0, 200), $category ?: null, $root, $kind, $page, $pos, ($get['audio'] ?? null) === self::AUDIO_NONE);
     }
 
     public function isEmpty(): bool
     {
-        return $this->query === '' && $this->categoryId === null && $this->root === null && $this->kind === null;
+        return $this->query === '' && $this->categoryId === null && $this->root === null && $this->kind === null
+            && $this->partOfSpeech === null && !$this->withoutAudio;
     }
 
     public function offset(): int
@@ -59,6 +69,8 @@ final class EntryFilter
             'category' => $this->categoryId,
             'root' => $this->root,
             'kind' => $this->kind,
+            'pos' => $this->partOfSpeech,
+            'audio' => $this->withoutAudio ? self::AUDIO_NONE : null,
             'page' => $this->page > 1 ? $this->page : null,
         ];
 

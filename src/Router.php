@@ -6,6 +6,7 @@ namespace Arab;
 
 use Arab\Http\CategoryController;
 use Arab\Http\EntryController;
+use Arab\Http\HomeController;
 use Arab\Http\PracticeController;
 use Arab\Http\RecordingController;
 use Arab\Http\SuggestController;
@@ -24,7 +25,8 @@ final class Router
     private static function routes(): array
     {
         return [
-            ['GET', '#^/$#', EntryController::class, 'index'],
+            ['GET', '#^/$#', HomeController::class, 'index'],
+            ['GET', '#^/entries$#', EntryController::class, 'index'],
             ['GET', '#^/entries/new$#', EntryController::class, 'new'],
             ['POST', '#^/entries$#', EntryController::class, 'create'],
             ['GET', '#^/entries/(\d+)$#', EntryController::class, 'show'],

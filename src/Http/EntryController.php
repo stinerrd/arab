@@ -99,7 +99,7 @@ final class EntryController extends Controller
         $this->entries()->delete($this->owner, $id);
 
         Session::flash('Удалено: ' . $entry['arabic'] . ' — ' . $entry['translation_ru']);
-        View::redirect('/');
+        View::redirect('/entries');
     }
 
     private function save(EntryForm $form, ?int $id): void

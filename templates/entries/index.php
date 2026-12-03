@@ -22,7 +22,7 @@ $pages = max(1, (int) ceil($total / EntryFilter::PAGE_SIZE));
     <a class="button" href="/entries/new">+ Слово</a>
 </div>
 
-<form class="search" method="get" action="/" role="search">
+<form class="search" method="get" action="/entries" role="search">
     <input type="search" name="q" value="<?= View::e($filter->query) ?>" placeholder="Поиск: по-русски, по-арабски, транслитом" aria-label="Поиск">
     <select name="category" aria-label="Категория">
         <option value="">Все категории</option>
@@ -41,18 +41,32 @@ $pages = max(1, (int) ceil($total / EntryFilter::PAGE_SIZE));
     <?php if ($filter->root !== null): ?>
         <input type="hidden" name="root" value="<?= View::e($filter->root) ?>">
     <?php endif; ?>
+    <?php if ($filter->partOfSpeech !== null): ?>
+        <input type="hidden" name="pos" value="<?= View::e($filter->partOfSpeech) ?>">
+    <?php endif; ?>
+    <?php if ($filter->withoutAudio): ?>
+        <input type="hidden" name="audio" value="<?= View::e(EntryFilter::AUDIO_NONE) ?>">
+    <?php endif; ?>
     <button type="submit">Найти</button>
 </form>
 
-<?php if ($filter->root !== null || $activeCategory !== null): ?>
+<?php if ($filter->root !== null || $activeCategory !== null || $filter->partOfSpeech !== null || $filter->withoutAudio): ?>
     <p class="active-filters">
         <?php if ($filter->root !== null): ?>
             Корень <span class="ar-inline" lang="ar" dir="rtl"><?= View::e(implode(' ', mb_str_split($filter->root))) ?></span>
-            <a href="<?= View::e(View::url('/', $filter->params(['root' => null, 'page' => null]))) ?>" aria-label="Снять фильтр по корню">×</a>
+            <a href="<?= View::e(View::url('/entries', $filter->params(['root' => null, 'page' => null]))) ?>" aria-label="Снять фильтр по корню">×</a>
+        <?php endif; ?>
+        <?php if ($filter->partOfSpeech !== null): ?>
+            <?= $filter->partOfSpeech === EntryFilter::POS_NONE ? 'Часть речи не указана' : 'Часть речи: ' . View::e(Grammar::PARTS_OF_SPEECH[$filter->partOfSpeech]) ?>
+            <a href="<?= View::e(View::url('/entries', $filter->params(['pos' => null, 'page' => null]))) ?>" aria-label="Снять фильтр по части речи">×</a>
+        <?php endif; ?>
+        <?php if ($filter->withoutAudio): ?>
+            Без звукового файла
+            <a href="<?= View::e(View::url('/entries', $filter->params(['audio' => null, 'page' => null]))) ?>" aria-label="Снять фильтр по звуку">×</a>
         <?php endif; ?>
         <?php if ($activeCategory !== null): ?>
             Категория «<?= View::e(Categories::label($activeCategory)) ?>»
-            <a href="<?= View::e(View::url('/', $filter->params(['category' => null, 'page' => null]))) ?>" aria-label="Снять фильтр по категории">×</a>
+            <a href="<?= View::e(View::url('/entries', $filter->params(['category' => null, 'page' => null]))) ?>" aria-label="Снять фильтр по категории">×</a>
             · <a href="<?= View::e(View::url('/entries/new', ['categories' => (int) $activeCategory['id']])) ?>">добавить слово сюда</a>
         <?php endif; ?>
     </p>
@@ -62,7 +76,7 @@ $pages = max(1, (int) ceil($total / EntryFilter::PAGE_SIZE));
     <?php if ($filter->isEmpty()): ?>
         <p class="empty">Словарь пуст. <a href="/entries/new">Добавь первое слово</a>.</p>
     <?php else: ?>
-        <p class="empty">Ничего не нашлось. <a href="/">Показать всё</a></p>
+        <p class="empty">Ничего не нашлось. <a href="/entries">Показать всё</a></p>
     <?php endif; ?>
 <?php else: ?>
     <ul class="entries">
@@ -90,11 +104,11 @@ $pages = max(1, (int) ceil($total / EntryFilter::PAGE_SIZE));
     <?php if ($pages > 1): ?>
         <nav class="pager" aria-label="Страницы">
             <?php if ($filter->page > 1): ?>
-                <a href="<?= View::e(View::url('/', $filter->params(['page' => $filter->page - 1 > 1 ? $filter->page - 1 : null]))) ?>">← назад</a>
+                <a href="<?= View::e(View::url('/entries', $filter->params(['page' => $filter->page - 1 > 1 ? $filter->page - 1 : null]))) ?>">← назад</a>
             <?php endif; ?>
             <span class="muted"><?= $filter->page ?> из <?= $pages ?></span>
             <?php if ($filter->page < $pages): ?>
-                <a href="<?= View::e(View::url('/', $filter->params(['page' => $filter->page + 1]))) ?>">дальше →</a>
+                <a href="<?= View::e(View::url('/entries', $filter->params(['page' => $filter->page + 1]))) ?>">дальше →</a>
             <?php endif; ?>
         </nav>
     <?php endif; ?>

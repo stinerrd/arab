@@ -17,10 +17,30 @@ final class Entries
         'translation_de', 'note', 'root', 'plural', 'part_of_speech', 'gender',
     ];
 
+    /**
+     * @param string|null $ttsModel модель синтеза для фильтра «без звука»:
+     *     синтез другой модели кнопка 🔊 не играет. null — любая модель.
+     */
     public function __construct(
         private readonly PDO $pdo,
         private readonly Categories $categories,
+        private readonly ?string $ttsModel = null,
     ) {
+    }
+
+    /**
+     * Условие «у записи e нет звукового файла»: ни записи носителя, ни
+     * синтеза её арабского в кэше. Тогда 🔊 читает голосом браузера.
+     *
+     * @return array{string, list<string>} SQL и параметры
+     */
+    public static function withoutAudioSql(?string $ttsModel): array
+    {
+        $sql = "NOT EXISTS (SELECT 1 FROM recording r WHERE r.entry_id = e.id AND r.target = 'arabic')
+            AND NOT EXISTS (SELECT 1 FROM tts_cache t WHERE t.text = e.arabic AND t.style IS NULL"
+            . ($ttsModel !== null ? ' AND t.model = ?' : '') . ')';
+
+        return [$sql, $ttsModel !== null ? [$ttsModel] : []];
     }
 
     /**
@@ -205,6 +225,19 @@ final class Entries
         if ($filter->kind !== null) {
             $where[] = 'e.kind = ?';
             $params[] = $filter->kind;
+        }
+
+        if ($filter->partOfSpeech === EntryFilter::POS_NONE) {
+            $where[] = 'e.part_of_speech IS NULL';
+        } elseif ($filter->partOfSpeech !== null) {
+            $where[] = 'e.part_of_speech = ?';
+            $params[] = $filter->partOfSpeech;
+        }
+
+        if ($filter->withoutAudio) {
+            [$sql, $sqlParams] = self::withoutAudioSql($this->ttsModel);
+            $where[] = $sql;
+            array_push($params, ...$sqlParams);
         }
 
         return [implode(' AND ', $where), $params];

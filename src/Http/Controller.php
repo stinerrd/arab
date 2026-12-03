@@ -35,7 +35,7 @@ abstract class Controller
 
     protected function entries(): Entries
     {
-        return $this->entries ??= new Entries($this->pdo, $this->categories());
+        return $this->entries ??= new Entries($this->pdo, $this->categories(), Config::ttsModel());
     }
 
     protected function variants(): Variants

@@ -56,7 +56,7 @@ $grammar = array_filter([
             <?php if ($entry['root'] !== null): ?>
                 <dt>Корень</dt>
                 <dd>
-                    <a class="ar-inline" lang="ar" dir="rtl" href="<?= View::e(View::url('/', ['root' => $entry['root']])) ?>" title="Все слова от этого корня"><?= View::e(implode(' ', mb_str_split($entry['root']))) ?></a>
+                    <a class="ar-inline" lang="ar" dir="rtl" href="<?= View::e(View::url('/entries', ['root' => $entry['root']])) ?>" title="Все слова от этого корня"><?= View::e(implode(' ', mb_str_split($entry['root']))) ?></a>
                 </dd>
             <?php endif; ?>
             <?php if ($entry['plural'] !== null): ?>

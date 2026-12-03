@@ -9,14 +9,16 @@ use Arab\View;
 
 $path = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? '/'), PHP_URL_PATH);
 $menu = [
-    '/' => 'Словарь',
+    '/' => 'Обзор',
+    '/entries' => 'Словарь',
     '/practice' => 'Практика',
     '/categories' => 'Категории',
 ];
 $section = match (true) {
+    $path === '/' => '/',
     str_starts_with($path, '/practice') => '/practice',
     str_starts_with($path, '/categories') => '/categories',
-    default => '/',
+    default => '/entries',
 };
 ?>
 <!doctype html>
