@@ -17,6 +17,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ещё нет (`Scheduler`, сессии — этап 2).
 Этапы — в `TODO.md`.
 
+Задачи ведутся на доске Kanboard **ARAB** (`kanban.drepp.de/board/11`,
+`project_id=11`, JSON-RPC; доступ — `KANBOARD_*` в `.env`). Колонки: Ideen →
+Bereit → In Arbeit → Warten → Erledigt. Взялся за работу — карточка в
+`In Arbeit` (нет карточки — заведи), заблокирован — `Warten`, выкачено —
+`Erledigt`.
+
 ## Команды
 
 ```bash
