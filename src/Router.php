@@ -7,6 +7,7 @@ namespace Arab;
 use Arab\Http\CategoryController;
 use Arab\Http\EntryController;
 use Arab\Http\HomeController;
+use Arab\Http\PlanController;
 use Arab\Http\PracticeController;
 use Arab\Http\RecordingController;
 use Arab\Http\SettingsController;
@@ -61,6 +62,12 @@ final class Router
             ['POST', '#^/practice/typing/hint$#', TypingController::class, 'hint'],
 
             ['POST', '#^/api/suggest$#', SuggestController::class, 'suggest'],
+
+            ['GET', '#^/plan$#', PlanController::class, 'index'],
+            ['POST', '#^/plan/done$#', PlanController::class, 'mark'],
+            ['POST', '#^/plan/phase$#', PlanController::class, 'phase'],
+            ['POST', '#^/plan/tutor$#', PlanController::class, 'tutor'],
+            ['GET', '#^/plan/([A-Za-z]+)$#', PlanController::class, 'doc'],
 
             ['GET', '#^/settings$#', SettingsController::class, 'index'],
             ['POST', '#^/settings$#', SettingsController::class, 'save'],

@@ -1361,3 +1361,147 @@ a.tile:hover {
 .settings-form input[type="number"] {
     max-inline-size: 8rem;
 }
+
+/* План (/plan) */
+
+.plan-phase {
+    margin-block: 0 0.25rem;
+}
+
+.plan-focus {
+    font-weight: 600;
+}
+
+.plan-items {
+    display: grid;
+    gap: 0.75rem;
+    padding-inline-start: 1.5rem;
+}
+
+.plan-item {
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.plan-item p {
+    margin-block: 0.4rem;
+}
+
+.plan-item-done {
+    border-color: var(--ok-fg);
+    background: var(--ok-bg);
+}
+
+.plan-item-done .plan-item-head strong::after {
+    content: " ✓";
+    color: var(--ok-fg);
+}
+
+.plan-item-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.plan-letters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-block: 0.5rem;
+}
+
+.plan-letter {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    text-align: center;
+}
+
+.plan-letter-main {
+    font-family: var(--ar-font);
+    font-size: 2.5rem;
+    line-height: 1.4;
+}
+
+.plan-forms {
+    display: flex;
+    gap: 0.75rem;
+    margin: 0;
+}
+
+.plan-forms dt {
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+.plan-forms dd {
+    margin: 0;
+    font-family: var(--ar-font);
+    font-size: 1.75rem;
+}
+
+.plan-shadowing {
+    display: grid;
+    gap: 0.4rem;
+    padding: 0;
+    list-style: none;
+}
+
+.plan-shadowing li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.plan-shadowing .ar {
+    font-family: var(--ar-font);
+    font-size: 1.5rem;
+}
+
+.plan-mark {
+    margin-block-start: 0.5rem;
+}
+
+.plan-phase-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.plan-doc-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    margin-block-end: 1rem;
+}
+
+.plan-doc-nav [aria-current="page"] {
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.plan-doc .table-wrap {
+    overflow-x: auto;
+}
+
+.plan-doc table {
+    border-collapse: collapse;
+}
+
+.plan-doc th,
+.plan-doc td {
+    padding: 0.3rem 0.6rem;
+    border: 1px solid var(--line);
+    text-align: start;
+    vertical-align: top;
+}
+
+.plan-doc pre {
+    overflow-x: auto;
+    padding: 0.75rem;
+    border-radius: var(--radius);
+    background: var(--surface);
+}

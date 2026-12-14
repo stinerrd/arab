@@ -5,6 +5,7 @@
  * @var string|null $user
  * @var list<array{type: string, message: string}> $flash
  */
+use Arab\Http\PlanController;
 use Arab\I18n;
 use Arab\StudyLanguage;
 use Arab\View;
@@ -20,14 +21,18 @@ $menu = [
     '/practice' => ['🎯', I18n::t('Практика'), []],
     '/settings' => ['⚙️', I18n::t('Настройки'), []],
 ];
+if ($user !== null && PlanController::visible()) {
+    $menu = array_slice($menu, 0, 3, true) + ['/plan' => ['🗺️', I18n::t('План'), []]] + $menu;
+}
 $section = match (true) {
     $path === '/' => '/',
     str_starts_with($path, '/practice') => '/practice',
+    $path === '/plan' || str_starts_with($path, '/plan/') => '/plan',
     $path === '/settings' => '/settings',
     str_starts_with($path, '/entries/categories') => '/entries/categories',
     default => '/entries',
 };
-$current = $menu[$section] ?? $menu['/entries'][2][$section];
+$current = $menu[$section] ?? $menu['/entries'][2][$section] ?? $menu['/entries'];
 $otherLang = I18n::lang() === 'ar' ? 'ru' : 'ar';
 $otherStudy = StudyLanguage::other(StudyLanguage::current());
 ?>
