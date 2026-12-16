@@ -7,6 +7,7 @@
  * @var bool $suggestEnabled
  * @var list<array<string, mixed>> $suggestedVariants
  * @var list<array<string, mixed>> $dialects
+ * @var int|null $entriesLeft сколько новых записей ещё можно сегодня; null — без лимита
  */
 use Arab\ArabicText;
 use Arab\Dictionary\Categories;
@@ -27,6 +28,10 @@ $error = static function (string $field) use ($errors): string {
 };
 ?>
 <h1><?= $id === null ? View::t('Новое слово') : View::t('Правка') ?></h1>
+
+<?php if ($entriesLeft !== null && $entriesLeft > 0): ?>
+    <p class="hint"><?= View::t('Сегодня можно добавить ещё: {n}', ['n' => $entriesLeft]) ?></p>
+<?php endif; ?>
 
 <?php if ($errors !== []): ?>
     <p class="flash flash-error" role="alert"><?= View::t('Не сохранено — проверь отмеченные поля.') ?></p>

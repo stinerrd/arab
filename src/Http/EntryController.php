@@ -10,7 +10,9 @@ use Arab\Config;
 use Arab\Dictionary\Entries;
 use Arab\Dictionary\EntryFilter;
 use Arab\Dictionary\EntryForm;
+use Arab\Dictionary\EntryLimit;
 use Arab\Progress\Answers;
+use Arab\Progress\Day;
 use Arab\Progress\Score;
 use Arab\Progress\Settings;
 use Arab\Session;
@@ -104,6 +106,11 @@ final class EntryController extends Controller
 
     public function new(): void
     {
+        if ($this->entriesLeftToday() === 0) {
+            $this->flashLimitReached();
+            View::redirect('/entries');
+        }
+
         // «Сохранить и добавить ещё» возвращает сюда с категориями прошлого
         // слова: слова обычно вносят пачкой по одной теме.
         $preset = [];
@@ -185,6 +192,14 @@ final class EntryController extends Controller
             }
         }
 
+        if ($id === null && $this->entriesLeftToday() === 0) {
+            // Форма рисуется заново: введённое не теряется, можно сохранить завтра.
+            $this->flashLimitReached();
+            $this->renderForm($form, $id, [], 429);
+
+            return;
+        }
+
         try {
             if ($id === null) {
                 $id = $this->entries()->create($this->userName, $form, time());
@@ -258,6 +273,19 @@ final class EntryController extends Controller
         return $variants;
     }
 
+    /** Сколько новых записей вошедший ещё может завести сегодня; null — без лимита. */
+    private function entriesLeftToday(): ?int
+    {
+        return (new EntryLimit($this->pdo))->left($this->userId, $this->userName, time(), Day::zone());
+    }
+
+    private function flashLimitReached(): void
+    {
+        Session::flash(I18n::t('На сегодня лимит новых слов исчерпан: {limit} в день. Завтра можно снова.', [
+            'limit' => (string) (new EntryLimit($this->pdo))->limit($this->userId),
+        ]), 'error');
+    }
+
     /** @param list<array<string, mixed>> $duplicates */
     private function renderForm(EntryForm $form, ?int $id, array $duplicates, int $status = 200): void
     {
@@ -271,6 +299,7 @@ final class EntryController extends Controller
             'suggestEnabled' => Config::geminiApiKey() !== null,
             'suggestedVariants' => $this->postedSuggestedVariants(),
             'dialects' => $this->variants()->dialects(),
+            'entriesLeft' => $id === null ? $this->entriesLeftToday() : null,
         ]);
     }
 }
